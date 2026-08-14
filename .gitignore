@@ -1,0 +1,43 @@
+# Credenciais e configuracoes locais
+.env
+
+# Ambientes virtuais
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Banco de dados local e arquivos auxiliares do SQLite
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Logs e temporarios
+logs/
+.tmp_streamlit_test/
+*.log
+*.tmp
+
+# Exportacoes geradas (mantem a pasta no repositorio, se houver .gitkeep)
+exports/*.csv
+exports/*.json
+exports/*.html
+exports/*.xlsx
+
+# IDE e sistema operacional
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

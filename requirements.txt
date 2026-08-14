@@ -1,0 +1,12 @@
+requests
+certifi
+beautifulsoup4
+lxml
+feedparser
+trafilatura
+readability-lxml
+python-dateutil
+sqlalchemy
+python-dotenv
+streamlit
+apscheduler

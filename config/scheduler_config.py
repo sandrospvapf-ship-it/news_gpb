@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(PROJECT_ROOT / ".env")
+
+DEFAULT_SCHEDULER_TIMES = (
+    "01:00",
+    "07:00",
+    "08:00",
+    "09:30",
+    "11:00",
+    "13:00",
+    "15:00",
+    "18:30",
+    "22:00",
+)
+
+
+def str_para_bool(valor: str | None, padrao: bool = False) -> bool:
+    if valor is None:
+        return padrao
+    return valor.strip().lower() in {"1", "true", "yes", "sim", "s"}
+
+
+def _obter_int_env(nome: str, padrao: int) -> int:
+    try:
+        return int(os.getenv(nome, str(padrao)))
+    except (TypeError, ValueError):
+        return padrao
+
+
+def obter_scheduler_enabled() -> bool:
+    return str_para_bool(os.getenv("SCHEDULER_ENABLED"), False)
+
+
+def normalizar_scheduler_horarios(valor: str | list[str] | tuple[str, ...]) -> list[str]:
+    """Normaliza horarios diarios no formato HH:MM, removendo duplicacoes."""
+    itens = valor.split(",") if isinstance(valor, str) else valor
+    horarios: set[str] = set()
+    for item in itens:
+        horario = str(item).strip()
+        partes = horario.split(":")
+        if len(partes) != 2:
+            continue
+        try:
+            hora, minuto = (int(parte) for parte in partes)
+        except ValueError:
+            continue
+        if 0 <= hora <= 23 and 0 <= minuto <= 59:
+            horarios.add(f"{hora:02d}:{minuto:02d}")
+    return sorted(horarios)
+
+
+def obter_scheduler_horarios() -> list[str]:
+    valor = os.getenv("SCHEDULER_TIMES")
+    if valor is None:
+        return list(DEFAULT_SCHEDULER_TIMES)
+    return normalizar_scheduler_horarios(valor)
+
+
+def obter_scheduler_max_extractions_per_run() -> int:
+    return max(1, _obter_int_env("SCHEDULER_MAX_EXTRACTIONS_PER_RUN", 100))
+
+
+def obter_scheduler_max_validations_per_run() -> int:
+    return max(1, _obter_int_env("SCHEDULER_MAX_VALIDATIONS_PER_RUN", 100))
+
+
+def obter_scheduler_run_on_start() -> bool:
+    return str_para_bool(os.getenv("SCHEDULER_RUN_ON_START"), False)
+
+
+def obter_log_config() -> dict:
+    return {
+        "log_dir": os.getenv("LOG_DIR", "logs"),
+        "log_file": os.getenv("LOG_FILE", "monitor_noticias.log"),
+        "max_bytes": max(1024, _obter_int_env("LOG_MAX_BYTES", 5_242_880)),
+        "backup_count": max(1, _obter_int_env("LOG_BACKUP_COUNT", 5)),
+    }
+
+
+def _bool_para_env(valor: bool) -> str:
+    return "true" if valor else "false"
+
+
+def atualizar_scheduler_env(
+    scheduler_enabled: bool,
+    scheduler_run_on_start: bool,
+    scheduler_horarios: list[str],
+    scheduler_max_extractions_per_run: int = 100,
+    scheduler_max_validations_per_run: int = 100,
+) -> None:
+    """Atualiza as configuracoes editaveis do agendador no arquivo .env."""
+    horarios = normalizar_scheduler_horarios(scheduler_horarios)
+    if not horarios:
+        raise ValueError("Selecione pelo menos um horario para o agendador.")
+
+    env_path = PROJECT_ROOT / ".env"
+    valores = {
+        "SCHEDULER_ENABLED": _bool_para_env(scheduler_enabled),
+        "SCHEDULER_RUN_ON_START": _bool_para_env(scheduler_run_on_start),
+        "SCHEDULER_TIMES": ",".join(horarios),
+        "SCHEDULER_MAX_EXTRACTIONS_PER_RUN": str(
+            max(1, int(scheduler_max_extractions_per_run))
+        ),
+        "SCHEDULER_MAX_VALIDATIONS_PER_RUN": str(
+            max(1, int(scheduler_max_validations_per_run))
+        ),
+    }
+
+    linhas = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    chaves_atualizadas: set[str] = set()
+    novas_linhas: list[str] = []
+
+    for linha in linhas:
+        if not linha.strip() or linha.lstrip().startswith("#") or "=" not in linha:
+            novas_linhas.append(linha)
+            continue
+
+        chave = linha.split("=", 1)[0].strip()
+        if chave == "SCHEDULER_INTERVAL_MINUTES":
+            continue
+        if chave in valores:
+            novas_linhas.append(f"{chave}={valores[chave]}")
+            chaves_atualizadas.add(chave)
+        else:
+            novas_linhas.append(linha)
+
+    for chave, valor in valores.items():
+        if chave not in chaves_atualizadas:
+            novas_linhas.append(f"{chave}={valor}")
+
+    env_path.write_text("\n".join(novas_linhas) + "\n", encoding="utf-8")
+
+    for chave, valor in valores.items():
+        os.environ[chave] = valor
+    load_dotenv(env_path, override=True)
