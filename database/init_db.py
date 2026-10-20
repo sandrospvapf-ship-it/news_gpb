@@ -233,6 +233,27 @@ def _preencher_noticias_existentes_fase7(session) -> int:
     return ocorrencias_novas
 
 
+def _preencher_slugs_noticias(session) -> int:
+    from services.slug_service import gerar_slug_unico
+
+    noticias = (
+        session.query(Noticia)
+        .filter(Noticia.slug.is_(None))
+        .order_by(Noticia.id)
+        .all()
+    )
+    for noticia in noticias:
+        noticia.slug = gerar_slug_unico(
+            session,
+            noticia.titulo or noticia.subtitulo,
+            noticia.url,
+            noticia_id=noticia.id,
+        )
+        session.flush()
+    session.commit()
+    return len(noticias)
+
+
 def _aplicar_ajustes_sqlite_fase2() -> None:
     """Aplica ajustes simples sem apagar dados de bancos SQLite ja existentes."""
     if not DATABASE_URL.startswith("sqlite"):
@@ -301,6 +322,10 @@ def _aplicar_ajustes_sqlite_fase2() -> None:
             for coluna, sql in colunas_fase7.items():
                 if coluna not in colunas_noticias:
                     connection.execute(text(sql))
+            if "slug" not in colunas_noticias:
+                connection.execute(
+                    text("ALTER TABLE noticias ADD COLUMN slug VARCHAR(200)")
+                )
 
         # Indices adicionados na Fase 2 para bancos que ja existiam na Fase 1.
         indices = [
@@ -322,6 +347,8 @@ def _aplicar_ajustes_sqlite_fase2() -> None:
             "ON noticias (score_relevancia)",
             "CREATE INDEX IF NOT EXISTS ix_noticias_revisada "
             "ON noticias (revisada)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_noticias_slug "
+            "ON noticias (slug)",
             "CREATE INDEX IF NOT EXISTS ix_ocorrencias_termos_noticias_noticia_id "
             "ON ocorrencias_termos_noticias (noticia_id)",
             "CREATE INDEX IF NOT EXISTS ix_ocorrencias_termos_noticias_tipo_ocorrencia "
@@ -355,6 +382,7 @@ def init_db() -> None:
             municipios_inseridos = seed_municipios(session)
             resultado_palavras = seed_temas_palavras_chave(session)
             ocorrencias_inseridas = _preencher_noticias_existentes_fase7(session)
+            slugs_inseridos = _preencher_slugs_noticias(session)
 
             total_fontes = session.query(Fonte).count()
             total_tipos_fonte = session.query(TipoFonte).count()
@@ -377,6 +405,7 @@ def init_db() -> None:
             f"{resultado_palavras['palavras_novas']}."
         )
         print(f"Ocorrencias novas inseridas: {ocorrencias_inseridas}.")
+        print(f"Slugs de noticias inseridos: {slugs_inseridos}.")
         print(f"Total de fontes cadastradas: {total_fontes}.")
         print(f"Total de tipos de fonte cadastrados: {total_tipos_fonte}.")
         print(f"Total de municipios cadastrados: {total_municipios}.")

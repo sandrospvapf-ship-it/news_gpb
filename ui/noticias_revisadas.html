@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Noticias revisadas</title>
+  <title>Últimas notícias - DPF/GPB/PR</title>
   <style>
     :root {
       --pf-blue-950: #07182f;
@@ -48,7 +48,7 @@
 
     .topo {
       position: relative;
-      padding: 28px 0 24px 72px;
+      padding: 28px 0 24px 78px;
     }
 
     .logout {
@@ -69,19 +69,14 @@
     }
 
     .topo::before {
-      content: "MN";
+      content: "";
       position: absolute;
       left: 0;
-      top: 28px;
-      width: 48px;
-      height: 48px;
-      display: grid;
-      place-items: center;
-      border-radius: 8px;
-      background: var(--pf-gold);
-      color: var(--pf-blue-950);
-      font-weight: 800;
-      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.18);
+      top: 18px;
+      width: 58px;
+      height: 73px;
+      background: url("/images/pf.png") center / contain no-repeat;
+      filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.25));
     }
 
     h1 {
@@ -256,6 +251,11 @@
       margin-top: 12px;
     }
 
+    article.noticia-destacada {
+      border-color: var(--pf-gold);
+      box-shadow: 0 0 0 3px rgba(198, 146, 20, 0.2);
+    }
+
     .botao-noticia {
       display: inline-flex;
       align-items: center;
@@ -355,10 +355,79 @@
       background: #fff1f2;
     }
 
+    .popup-compartilhar {
+      width: min(620px, calc(100% - 32px));
+      max-height: calc(100vh - 40px);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0;
+      color: var(--text);
+      box-shadow: 0 24px 70px rgba(15, 23, 42, 0.35);
+    }
+
+    .popup-compartilhar::backdrop {
+      background: rgba(15, 23, 42, 0.65);
+    }
+
+    .popup-conteudo {
+      padding: 22px;
+    }
+
+    .popup-cabecalho {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    .popup-cabecalho h2 {
+      margin: 0;
+      color: var(--pf-blue-950);
+      font-size: 20px;
+    }
+
+    .popup-fechar {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 26px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .popup-campo {
+      margin: 0 0 16px;
+    }
+
+    .popup-campo strong {
+      display: block;
+      margin-bottom: 5px;
+      color: var(--pf-blue-900);
+    }
+
+    .popup-campo p {
+      margin: 0;
+      white-space: pre-wrap;
+      line-height: 1.5;
+    }
+
+    .popup-link {
+      overflow-wrap: anywhere;
+      color: var(--pf-blue-700);
+      font-weight: 700;
+    }
+
+    .popup-acoes {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 22px;
+    }
+
     @media (max-width: 760px) {
       .topo {
         padding-left: 0;
-        padding-top: 86px;
+        padding-top: 108px;
       }
 
       .topo::before {
@@ -381,25 +450,26 @@
   </style>
 </head>
 <body>
+
   <header>
     <div class="wrap topo">
-      <a class="logout" href="/logout">Sair</a>
-      <h1>Noticias revisadas</h1>
-      <p class="subinfo" id="subinfo">Carregando noticias revisadas...</p>
+      <a class="logout" id="auth-action" href="/login">Área administrativa</a>
+      <h1>Últimas notícias - DPF/GPB/PR</h1>
+      <p class="subinfo" id="subinfo">Carregando notícias revisadas...</p>
     </div>
   </header>
 
   <main class="wrap">
     <section class="controles" aria-label="Filtros de periodo">
-      <button type="button" class="ativo" data-filtro="recentes">Ultimos 30 dias</button>
-      <button type="button" data-filtro="anteriores">Noticias anteriores</button>
+      <button type="button" class="ativo" data-filtro="recentes">Últimos 30 dias</button>
+      <button type="button" data-filtro="anteriores">Notícias anteriores</button>
       <button type="button" data-filtro="todas">Todas revisadas</button>
       <input class="busca" id="busca" type="search" placeholder="Filtrar por cidade, fonte ou texto">
     </section>
 
     <section class="metricas" aria-label="Resumo">
       <div class="metrica"><span>Exibidas</span><strong id="m-exibidas">0</strong></div>
-      <div class="metrica"><span>Ultimos 30 dias</span><strong id="m-recentes">0</strong></div>
+      <div class="metrica"><span>Últimos 30 dias</span><strong id="m-recentes">0</strong></div>
       <div class="metrica"><span>Anteriores</span><strong id="m-anteriores">0</strong></div>
       <div class="metrica"><span>Total revisadas</span><strong id="m-total">0</strong></div>
     </section>
@@ -407,23 +477,62 @@
     <section class="lista" id="lista" aria-live="polite"></section>
   </main>
 
+  <dialog class="popup-compartilhar" id="popup-compartilhar">
+    <div class="popup-conteudo">
+      <div class="popup-cabecalho">
+        <h2>Compartilhar notícia</h2>
+        <button class="popup-fechar" id="popup-fechar" type="button" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="popup-campo">
+        <strong>Titulo da notícia</strong>
+        <p id="popup-titulo"></p>
+      </div>
+      <div class="popup-campo">
+        <strong>Resumo</strong>
+        <p id="popup-resumo"></p>
+      </div>
+      <div class="popup-campo">
+        <strong>Endereco do link</strong>
+        <a class="popup-link" id="popup-link" href="#" target="_blank" rel="noopener"></a>
+      </div>
+      <div class="popup-acoes">
+        <button class="botao-noticia" id="popup-copiar" type="button">Copiar</button>
+      </div>
+    </div>
+  </dialog>
+
   <script>
+    function obterNoticiaDiretaSlug() {
+      const correspondencia = window.location.pathname.match(
+        /^\/noticias-revisadas\/([a-z0-9-]+)\/?$/
+      );
+      return correspondencia ? correspondencia[1] : null;
+    }
+
     const estado = {
       filtro: "recentes",
       noticias: [],
       termo: "",
-      admin: false
+      admin: false,
+      noticiaDiretaSlug: obterNoticiaDiretaSlug()
     };
 
     const elementos = {
       subinfo: document.querySelector("#subinfo"),
+      authAction: document.querySelector("#auth-action"),
       lista: document.querySelector("#lista"),
       busca: document.querySelector("#busca"),
       botoes: document.querySelectorAll("[data-filtro]"),
       exibidas: document.querySelector("#m-exibidas"),
       recentes: document.querySelector("#m-recentes"),
       anteriores: document.querySelector("#m-anteriores"),
-      total: document.querySelector("#m-total")
+      total: document.querySelector("#m-total"),
+      popup: document.querySelector("#popup-compartilhar"),
+      popupTitulo: document.querySelector("#popup-titulo"),
+      popupResumo: document.querySelector("#popup-resumo"),
+      popupLink: document.querySelector("#popup-link"),
+      popupCopiar: document.querySelector("#popup-copiar"),
+      popupFechar: document.querySelector("#popup-fechar")
     };
 
     function escapar(texto) {
@@ -452,6 +561,9 @@
     function filtrarNoticias() {
       const termo = estado.termo.trim().toLowerCase();
       return estado.noticias.filter((noticia) => {
+        if (estado.noticiaDiretaSlug !== null) {
+          return noticia.slug === estado.noticiaDiretaSlug;
+        }
         const periodoOk =
           estado.filtro === "todas" ||
           (estado.filtro === "recentes" && noticia.ultimos_30_dias) ||
@@ -495,8 +607,13 @@
         return;
       }
 
-      elementos.lista.innerHTML = noticias.map((noticia) => `
-        <article>
+      elementos.lista.innerHTML = noticias.map((noticia) => {
+        const destaque = noticia.slug === estado.noticiaDiretaSlug;
+        return `
+        <article
+          id="noticia-${escapar(noticia.id)}"
+          class="${destaque ? "noticia-destacada" : ""}"
+        >
           <div class="meta">
             <span class="tag">${escapar(noticia.data || "Sem data")}</span>
             <span>${escapar(noticia.cidade || "Cidade nao informada")}</span>
@@ -511,10 +628,10 @@
               type="button"
               class="botao-noticia"
               data-texto-completo="${escapar(noticia.id)}"
-              aria-expanded="false"
+              aria-expanded="${destaque ? "true" : "false"}"
               aria-controls="texto-completo-${escapar(noticia.id)}"
             >
-              Texto completo
+              ${destaque ? "Ocultar texto completo" : "Texto completo"}
             </button>
             <a
               class="botao-noticia secundario"
@@ -524,23 +641,152 @@
             >
               Ver em ${escapar(noticia.fonte || "fonte")}
             </a>
+            <button
+              type="button"
+              class="botao-noticia secundario"
+              data-compartilhar="${escapar(noticia.id)}"
+            >
+              Compartilhar
+            </button>
             ${botaoIrrelevante(noticia)}
           </div>
           <div
             class="texto-completo"
             id="texto-completo-${escapar(noticia.id)}"
-            hidden
+            ${destaque ? "" : "hidden"}
           >${escapar(noticia.texto_completo || "Texto completo nao disponivel.")}</div>
           <div class="palavras-chave">
             <strong>Palavras-chave:</strong> ${escapar(noticia.palavras_chave || "Nao informadas")}
           </div>
-        </article>
-      `).join("");
+        </article>`;
+      }).join("");
+
+      if (estado.noticiaDiretaSlug !== null) {
+        requestAnimationFrame(() => {
+          document.querySelector(".noticia-destacada")?.scrollIntoView({
+            behavior: "smooth",
+            block: "start"
+          });
+        });
+      }
+    }
+
+    function fecharPopupCompartilhar() {
+      if (typeof elementos.popup.close === "function") {
+        elementos.popup.close();
+      } else {
+        elementos.popup.removeAttribute("open");
+      }
+    }
+
+    function compartilharNoticia(id) {
+      const noticia = estado.noticias.find((item) => item.id === id);
+      const slug = noticia?.slug || String(id);
+      const link = new URL(`/noticias-revisadas/${slug}`, window.location.origin).href;
+      const titulo = noticia?.titulo || "Noticia revisada";
+      const resumo = noticia?.resumo || noticia?.texto || "";
+
+      elementos.popupTitulo.textContent = titulo;
+      elementos.popupResumo.textContent = resumo;
+      elementos.popupLink.textContent = link;
+      elementos.popupLink.href = link;
+      elementos.popup.dataset.conteudo = `${titulo}\n\n${resumo}\n\n${link}`;
+      elementos.popup.dataset.titulo = titulo;
+      elementos.popup.dataset.resumo = resumo;
+      elementos.popup.dataset.link = link;
+
+      if (typeof elementos.popup.showModal === "function") {
+        elementos.popup.showModal();
+      } else {
+        elementos.popup.setAttribute("open", "");
+      }
+    }
+
+    function copiarSincrono(conteudo, titulo, resumo, link) {
+      const area = document.createElement("textarea");
+      area.value = conteudo;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      area.style.top = "0";
+      area.style.width = "1px";
+      area.style.height = "1px";
+      elementos.popup.appendChild(area);
+      area.focus();
+      area.select();
+      area.setSelectionRange(0, area.value.length);
+      let copiado = false;
+      let eventoTratado = false;
+      const gravarConteudo = (evento) => {
+        if (!evento.clipboardData) {
+          return;
+        }
+        evento.preventDefault();
+        evento.clipboardData.clearData();
+        evento.clipboardData.setData("text/plain", conteudo);
+        evento.clipboardData.setData("text/uri-list", link);
+        evento.clipboardData.setData(
+          "text/html",
+          `<strong>${escapar(titulo)}</strong><br><br>` +
+          `${escapar(resumo).replaceAll("\n", "<br>")}<br><br>` +
+          `<a href="${escapar(link)}">${escapar(link)}</a>`
+        );
+        eventoTratado = true;
+      };
+      document.addEventListener("copy", gravarConteudo);
+      try {
+        copiado = document.execCommand("copy");
+      } finally {
+        document.removeEventListener("copy", gravarConteudo);
+        area.remove();
+      }
+      return copiado && eventoTratado;
+    }
+
+    function informarFalhaCopia() {
+      elementos.popupCopiar.textContent = "Nao foi possivel copiar";
+      setTimeout(() => { elementos.popupCopiar.textContent = "Copiar"; }, 2000);
+    }
+
+    function copiarConteudoCompartilhamento() {
+      const conteudo = elementos.popup.dataset.conteudo || "";
+      const titulo = elementos.popup.dataset.titulo || "";
+      const resumo = elementos.popup.dataset.resumo || "";
+      const link = elementos.popup.dataset.link || "";
+
+      // Em IPs da rede local servidos por HTTP, a Clipboard API costuma ser
+      // bloqueada. Esta tentativa precisa ocorrer sincronicamente no clique.
+      if (copiarSincrono(conteudo, titulo, resumo, link)) {
+        fecharPopupCompartilhar();
+        return;
+      }
+
+      if (navigator.clipboard?.writeText && window.isSecureContext) {
+        navigator.clipboard.writeText(conteudo).then(
+          fecharPopupCompartilhar,
+          informarFalhaCopia
+        );
+        return;
+      }
+
+      informarFalhaCopia();
     }
 
     function configurarEventos() {
+      elementos.popupCopiar.addEventListener("click", copiarConteudoCompartilhamento);
+      elementos.popupFechar.addEventListener("click", fecharPopupCompartilhar);
+      elementos.popup.addEventListener("click", (evento) => {
+        if (evento.target === elementos.popup) {
+          fecharPopupCompartilhar();
+        }
+      });
+
       elementos.botoes.forEach((botao) => {
         botao.addEventListener("click", () => {
+          if (estado.noticiaDiretaSlug !== null) {
+            estado.noticiaDiretaSlug = null;
+            window.history.replaceState({}, "", "/noticias-revisadas");
+          }
           estado.filtro = botao.dataset.filtro;
           elementos.botoes.forEach((item) => item.classList.remove("ativo"));
           botao.classList.add("ativo");
@@ -554,6 +800,14 @@
       });
 
       elementos.lista.addEventListener("click", (evento) => {
+        const botaoCompartilhar = evento.target.closest("[data-compartilhar]");
+        if (botaoCompartilhar) {
+          compartilharNoticia(
+            Number(botaoCompartilhar.dataset.compartilhar)
+          );
+          return;
+        }
+
         const botaoIrrelevante = evento.target.closest("[data-irrelevante]");
         if (botaoIrrelevante) {
           const id = Number(botaoIrrelevante.dataset.irrelevante);
@@ -616,12 +870,24 @@
         const dados = await resposta.json();
         estado.noticias = dados.noticias || [];
         estado.admin = Boolean(dados.admin);
+        elementos.authAction.href = estado.admin ? "/logout" : "/login";
+        elementos.authAction.textContent = estado.admin
+          ? "Sair da administração"
+          : "Área administrativa";
         elementos.subinfo.textContent =
-          `Dados atualizados em ${dados.gerado_em}. Mostrando por padrao as noticias revisadas dos ultimos 30 dias.`;
+          estado.noticiaDiretaSlug === null
+            ? `Dados atualizados em ${dados.ultima_validacao_em}. Mostrando por padrão as notícias revisadas dos últimos 30 dias.`
+            : `Notícia compartilhada. Dados atualizados em ${dados.ultima_validacao_em}.`;
         renderizar();
+        if (
+          estado.noticiaDiretaSlug !== null &&
+          !estado.noticias.some((noticia) => noticia.slug === estado.noticiaDiretaSlug)
+        ) {
+          elementos.lista.innerHTML = '<div class="vazio">Esta notícia não está mais disponível entre as notícias revisadas.</div>';
+        }
       } catch (erro) {
         elementos.subinfo.textContent = "Nao foi possivel carregar as noticias.";
-        elementos.lista.innerHTML = `<div class="erro">Erro ao carregar noticias revisadas: ${escapar(erro.message)}</div>`;
+        elementos.lista.innerHTML = `<div class="erro">Erro ao carregar notícias revisadas: ${escapar(erro.message)}</div>`;
       }
     }
 

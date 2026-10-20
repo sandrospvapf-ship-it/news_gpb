@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import html
 import json
 import logging
@@ -14,7 +15,10 @@ from config.scheduler_config import (
     DEFAULT_SCHEDULER_TIMES,
     PROJECT_ROOT,
     atualizar_scheduler_env,
+    atualizar_reinicio_servicos_env,
     obter_log_config,
+    obter_reinicio_servicos_habilitado,
+    obter_reinicio_servicos_horario,
     obter_scheduler_enabled,
     obter_scheduler_horarios,
     obter_scheduler_max_extractions_per_run,
@@ -25,17 +29,10 @@ from database.repositories import (
     listar_execucoes_monitoramento,
     obter_execucao_monitoramento_por_id,
 )
-from services.scheduler_service import (
-    executar_fluxo_monitoramento,
-    iniciar_scheduler_background,
-)
+from services.scheduler_service import executar_fluxo_monitoramento
 from services.timezone_service import formatar_data_execucao_local
 from services.logging_service import configurar_logging
 from ui.helpers import exibir_mensagem_erro, obter_sessao
-
-
-_SCHEDULER_BACKGROUND = None
-_SCHEDULER_SIGNATURE = None
 
 
 class _BufferLogExecucao(logging.Handler):
@@ -126,6 +123,16 @@ def _obter_caminho_log() -> Path:
     return log_dir / config["log_file"]
 
 
+def _obter_status_supervisor() -> dict:
+    caminho = PROJECT_ROOT / "logs" / "service_supervisor.status.json"
+    if not caminho.exists():
+        return {}
+    try:
+        return json.loads(caminho.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
 def _carregar_json(valor: str | None):
     if not valor:
         return {}
@@ -133,47 +140,6 @@ def _carregar_json(valor: str | None):
         return json.loads(valor)
     except json.JSONDecodeError:
         return valor
-
-
-def _assinatura_scheduler() -> tuple[tuple[str, ...], int, int, bool]:
-    return (
-        tuple(obter_scheduler_horarios()),
-        obter_scheduler_max_extractions_per_run(),
-        obter_scheduler_max_validations_per_run(),
-        obter_scheduler_run_on_start(),
-    )
-
-
-def _sincronizar_scheduler_background():
-    """Mantem o agendador ativo no processo do Streamlit quando habilitado."""
-    global _SCHEDULER_BACKGROUND, _SCHEDULER_SIGNATURE
-
-    if not obter_scheduler_enabled():
-        if _SCHEDULER_BACKGROUND and _SCHEDULER_BACKGROUND.running:
-            _SCHEDULER_BACKGROUND.shutdown(wait=False)
-        _SCHEDULER_BACKGROUND = None
-        _SCHEDULER_SIGNATURE = None
-        return None
-
-    assinatura = _assinatura_scheduler()
-    if (
-        _SCHEDULER_BACKGROUND
-        and _SCHEDULER_BACKGROUND.running
-        and _SCHEDULER_SIGNATURE == assinatura
-    ):
-        return _SCHEDULER_BACKGROUND
-
-    if _SCHEDULER_BACKGROUND and _SCHEDULER_BACKGROUND.running:
-        _SCHEDULER_BACKGROUND.shutdown(wait=False)
-
-    _SCHEDULER_BACKGROUND = iniciar_scheduler_background()
-    _SCHEDULER_SIGNATURE = assinatura
-    return _SCHEDULER_BACKGROUND
-
-
-def sincronizar_scheduler_background_streamlit():
-    """Entrada publica para o app Streamlit ativar o agendador quando habilitado."""
-    return _sincronizar_scheduler_background()
 
 
 def _linhas_log_desde(indice_inicial: int) -> list[str]:
@@ -266,6 +232,57 @@ def _renderizar_configuracao():
                 ):
                     horarios_selecionados.append(horario)
 
+        st.markdown("**Reinicio diario dos servicos**")
+        col_reinicio_1, col_reinicio_2 = st.columns(2)
+        with col_reinicio_1:
+            reinicio_servicos_habilitado = st.checkbox(
+                "Reiniciar Streamlit e pagina dinamica diariamente",
+                value=obter_reinicio_servicos_habilitado(),
+                help=(
+                    "Quando desativado, o supervisor continua monitorando falhas, "
+                    "mas nao realiza o reinicio preventivo diario."
+                ),
+            )
+        with col_reinicio_2:
+            st.text_input(
+                "Horario do reinicio",
+                value=obter_reinicio_servicos_horario(),
+                disabled=True,
+                help="Horario diario executado pelo supervisor portatil do projeto.",
+            )
+
+        status_supervisor = _obter_status_supervisor()
+        atualizado_em = status_supervisor.get("atualizado_em")
+        supervisor_ativo = False
+        if atualizado_em:
+            try:
+                supervisor_ativo = (
+                    datetime.now() - datetime.fromisoformat(atualizado_em)
+                ).total_seconds() < 45
+            except ValueError:
+                pass
+        if supervisor_ativo:
+            servicos = status_supervisor.get("servicos", {})
+            ativos = sum(
+                1 for item in servicos.values() if item.get("ativo")
+            )
+            st.success(
+                f"Supervisor do projeto ativo (PID {status_supervisor.get('supervisor_pid')}). "
+                f"Servicos monitorados: {ativos}/{len(servicos)}."
+            )
+            ultimo_reinicio = status_supervisor.get("ultimo_reinicio")
+            if ultimo_reinicio:
+                st.caption(
+                    "Ultimo reinicio: "
+                    f"{ultimo_reinicio.replace('T', ' ')} — "
+                    f"{status_supervisor.get('motivo_ultimo_reinicio', '')}"
+                )
+        else:
+            st.warning(
+                "Supervisor do projeto sem sinal recente. Os servicos nao estao "
+                "sob recuperacao automatica."
+            )
+
         st.text_input("Arquivo de log", value=str(caminho_log), disabled=True)
 
         if st.form_submit_button("Salvar configuracao do agendador"):
@@ -279,6 +296,7 @@ def _renderizar_configuracao():
                     scheduler_max_extractions_per_run=int(limite_extracao_config),
                     scheduler_max_validations_per_run=int(limite_validacao_config),
                 )
+                atualizar_reinicio_servicos_env(reinicio_servicos_habilitado)
                 st.success("Configuracao salva e aplicada ao agendador.")
                 st.rerun()
 
@@ -415,7 +433,7 @@ def _renderizar_logs_recentes():
 
     try:
         linhas = caminho_log.read_text(encoding="utf-8", errors="replace").splitlines()
-        ultimas_linhas = "\n".join(linhas[-100:])
+        ultimas_linhas = "\n".join(reversed(linhas[-100:]))
         st.text_area("Ultimas 100 linhas", value=ultimas_linhas, height=320)
     except OSError as exc:
         exibir_mensagem_erro(exc)
@@ -424,12 +442,16 @@ def _renderizar_logs_recentes():
 def renderizar_pagina_agendamento():
     st.title("Agendamento e logs")
     try:
-        scheduler = _sincronizar_scheduler_background()
+        status_supervisor = _obter_status_supervisor()
+        servico_agendador = status_supervisor.get("servicos", {}).get("agendador", {})
         if obter_scheduler_enabled():
-            if scheduler and scheduler.running:
-                st.success("Agendador em background ativo neste processo do Streamlit.")
+            if servico_agendador.get("ativo"):
+                st.success(
+                    "Agendador independente ativo "
+                    f"(PID {servico_agendador.get('pid')})."
+                )
             else:
-                st.warning("Scheduler habilitado, mas o agendador ainda nao esta ativo.")
+                st.warning("Scheduler habilitado, mas o servico do agendador nao esta ativo.")
         else:
             st.info("Scheduler desabilitado no .env.")
 

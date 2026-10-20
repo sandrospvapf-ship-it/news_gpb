@@ -46,6 +46,10 @@ copy .env.example .env
 
 Edite o arquivo `.env` se quiser alterar o banco, timeout das requisições, intervalo entre requisições, nível de log ou user agent.
 
+Em redes que anunciam IPv6 sem conectividade funcional, mantenha
+`REQUEST_FORCE_IPV4=true`. Essa opcao evita que cada requisicao aguarde os
+enderecos IPv6 expirarem antes de tentar IPv4.
+
 Variáveis disponíveis:
 
 - `DATABASE_URL`
@@ -467,7 +471,10 @@ LOG_MAX_BYTES=5242880
 LOG_BACKUP_COUNT=5
 ```
 
-O agendador nao inicia automaticamente por padrao. Para rodar uma vez, use `executar-agora`. Para manter rodando no terminal, use `iniciar` e interrompa com `Ctrl+C`. Quando `SCHEDULER_ENABLED=true`, a interface Streamlit tambem ativa o agendador em background no processo da interface.
+Para rodar uma vez, use `executar-agora`. Para manter rodando no terminal, use
+`iniciar` e interrompa com `Ctrl+C`. Quando `SCHEDULER_ENABLED=true`, o supervisor
+inicia o agendador como servico independente; ele nao depende de acesso ou login
+na interface Streamlit.
 
 Na interface, a pagina `Agendamento e logs` permite editar `SCHEDULER_ENABLED`,
 `SCHEDULER_RUN_ON_START`, os horarios diarios do agendador, o limite de extracao
@@ -552,25 +559,45 @@ streamlit run ui/streamlit_app.py
 ```
 
 A pagina dinamica em `ui/noticias_revisadas.html` e independente do Streamlit e
-mantem seu CSS proprio.
+mantem seu CSS proprio. Cada noticia revisada possui um botao de compartilhamento
+que gera uma URL permanente baseada no titulo, como
+`/noticias-revisadas/operacao-da-policia-federal-no-parana`. Ao abrir esse
+endereco, a pagina destaca a noticia e expande automaticamente o texto completo.
+Os enderecos antigos baseados no ID redirecionam para o novo formato.
+O botao `Compartilhar` abre uma janela com titulo, resumo e URL clicavel. O botao
+`Copiar` envia todo esse conteudo para a area de transferencia em formato adequado
+para encaminhamento pelo WhatsApp.
 
-## Reinicio automatico dos servicos
+## Supervisor e reinicio automatico dos servicos
 
-O projeto inclui uma rotina para encerrar as instancias que atendem nas portas
-8502 (Streamlit) e 8600 (pagina dinamica), iniciar uma nova instancia de cada
-servico e verificar se ambas respondem por HTTP. O resultado de cada execucao e
-registrado em `logs/services_restart.log`.
+O projeto possui um supervisor portatil em `services/supervisor_service.py`.
+Ele inicia e monitora o Streamlit na porta 8502, a pagina dinamica na porta 8600
+e o agendador independente. Recupera os servicos quando um processo encerra ou
+deixa de responder e realiza o reinicio preventivo diario configurado no `.env`
+(04:00 por padrao). Alteracoes do agendador salvas pela interface sao detectadas
+e recarregadas pelo supervisor.
+O supervisor nao depende do Agendador de Tarefas do Windows.
 
-Para instalar ou atualizar a tarefa diaria das 02:00 no Agendador do Windows,
-execute uma vez no PowerShell:
+Para iniciar manualmente:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/install_daily_restart_task.ps1
+powershell -ExecutionPolicy Bypass -File scripts/start_supervisor.ps1
 ```
 
-A tarefa `MonitorNoticias-ReiniciarServicos` e executada pelo Windows e nao
-depende do VS Code. Se o computador estiver desligado as 02:00, a opcao
-`StartWhenAvailable` faz a rotina executar assim que o Windows puder inicia-la.
+No Windows, a inicializacao automatica apos o login pode ser instalada uma vez:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/install_supervisor_startup.ps1
+```
+
+O supervisor e Python e pode ser levado para outro sistema operacional. Nesse
+caso, configure o mecanismo de inicializacao da plataforma (por exemplo,
+`systemd`) para executar `.venv/bin/python -m services.supervisor_service`.
+
+A pagina `Agendamento e logs` mostra a saude do supervisor, o horario do ultimo
+reinicio e permite habilitar ou desabilitar o reinicio preventivo diario. Mesmo
+com o reinicio diario desabilitado, a recuperacao de processos com falha continua
+ativa enquanto o supervisor estiver rodando.
 
 Para testar a mesma rotina manualmente:
 

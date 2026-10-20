@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [int]$StreamlitPort = 8502,
-    [int]$DynamicPort = 8600
+    [int]$DynamicPort = 8600,
+    [switch]$Scheduled
 )
 
 $ErrorActionPreference = "Stop"
@@ -16,6 +17,17 @@ function Write-RestartLog {
     param([string]$Message)
     $line = "{0} | {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
     Add-Content -LiteralPath $restartLog -Value $line -Encoding UTF8
+}
+
+function Get-EnvValue {
+    param([string]$Name)
+    $envPath = Join-Path $projectRoot ".env"
+    if (-not (Test-Path -LiteralPath $envPath)) { return $null }
+    $line = Get-Content -LiteralPath $envPath | Where-Object {
+        $_ -match "^$([regex]::Escape($Name))="
+    } | Select-Object -Last 1
+    if (-not $line) { return $null }
+    return ($line -split "=", 2)[1].Trim()
 }
 
 function Get-ListeningProcessIds {
@@ -52,6 +64,14 @@ function Wait-ForHttp {
 }
 
 try {
+    if ($Scheduled) {
+        $enabled = Get-EnvValue -Name "SERVICES_RESTART_ENABLED"
+        if ($enabled -and $enabled.ToLowerInvariant() -notin @("1", "true", "yes", "sim", "s")) {
+            Write-RestartLog "Reinicio programado desativado na pagina de agendamento."
+            exit 0
+        }
+    }
+
     Write-RestartLog "Inicio do reinicio programado."
 
     if (-not (Test-Path -LiteralPath $pythonPath)) {

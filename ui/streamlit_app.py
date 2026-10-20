@@ -197,33 +197,6 @@ def inicializar_banco_streamlit() -> bool:
     return True
 
 
-def sincronizar_scheduler_background_streamlit():
-    """Sincroniza o agendador sem depender de import direto que possa ficar em cache."""
-    try:
-        from ui import scheduler_page
-
-        sincronizar = getattr(
-            scheduler_page,
-            "sincronizar_scheduler_background_streamlit",
-            None,
-        )
-        if callable(sincronizar):
-            return sincronizar()
-
-        sincronizar_interno = getattr(
-            scheduler_page,
-            "_sincronizar_scheduler_background",
-            None,
-        )
-        if callable(sincronizar_interno):
-            return sincronizar_interno()
-
-        return None
-    except Exception as erro:
-        st.warning(f"Agendador em background nao foi iniciado: {erro}")
-        return None
-
-
 def _periodo_para_datetime(usar_periodo: bool) -> tuple[datetime | None, datetime | None]:
     if not usar_periodo:
         return None, None
@@ -2037,8 +2010,6 @@ def main():
         return
 
     inicializar_banco_streamlit()
-    sincronizar_scheduler_background_streamlit()
-
     paginas = {
         "Dashboard": pagina_dashboard,
         "Agendamento e logs": renderizar_pagina_agendamento,

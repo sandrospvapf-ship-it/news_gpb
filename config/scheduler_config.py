@@ -76,6 +76,17 @@ def obter_scheduler_run_on_start() -> bool:
     return str_para_bool(os.getenv("SCHEDULER_RUN_ON_START"), False)
 
 
+def obter_reinicio_servicos_habilitado() -> bool:
+    return str_para_bool(os.getenv("SERVICES_RESTART_ENABLED"), True)
+
+
+def obter_reinicio_servicos_horario() -> str:
+    horarios = normalizar_scheduler_horarios(
+        os.getenv("SERVICES_RESTART_TIME", "04:00")
+    )
+    return horarios[0] if horarios else "04:00"
+
+
 def obter_log_config() -> dict:
     return {
         "log_dir": os.getenv("LOG_DIR", "logs"),
@@ -89,31 +100,8 @@ def _bool_para_env(valor: bool) -> str:
     return "true" if valor else "false"
 
 
-def atualizar_scheduler_env(
-    scheduler_enabled: bool,
-    scheduler_run_on_start: bool,
-    scheduler_horarios: list[str],
-    scheduler_max_extractions_per_run: int = 100,
-    scheduler_max_validations_per_run: int = 100,
-) -> None:
-    """Atualiza as configuracoes editaveis do agendador no arquivo .env."""
-    horarios = normalizar_scheduler_horarios(scheduler_horarios)
-    if not horarios:
-        raise ValueError("Selecione pelo menos um horario para o agendador.")
-
+def _atualizar_env(valores: dict[str, str]) -> None:
     env_path = PROJECT_ROOT / ".env"
-    valores = {
-        "SCHEDULER_ENABLED": _bool_para_env(scheduler_enabled),
-        "SCHEDULER_RUN_ON_START": _bool_para_env(scheduler_run_on_start),
-        "SCHEDULER_TIMES": ",".join(horarios),
-        "SCHEDULER_MAX_EXTRACTIONS_PER_RUN": str(
-            max(1, int(scheduler_max_extractions_per_run))
-        ),
-        "SCHEDULER_MAX_VALIDATIONS_PER_RUN": str(
-            max(1, int(scheduler_max_validations_per_run))
-        ),
-    }
-
     linhas = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
     chaves_atualizadas: set[str] = set()
     novas_linhas: list[str] = []
@@ -141,3 +129,35 @@ def atualizar_scheduler_env(
     for chave, valor in valores.items():
         os.environ[chave] = valor
     load_dotenv(env_path, override=True)
+
+
+def atualizar_reinicio_servicos_env(habilitado: bool) -> None:
+    """Habilita ou desabilita o reinicio diario executado pelo supervisor."""
+    _atualizar_env({"SERVICES_RESTART_ENABLED": _bool_para_env(habilitado)})
+
+
+def atualizar_scheduler_env(
+    scheduler_enabled: bool,
+    scheduler_run_on_start: bool,
+    scheduler_horarios: list[str],
+    scheduler_max_extractions_per_run: int = 100,
+    scheduler_max_validations_per_run: int = 100,
+) -> None:
+    """Atualiza as configuracoes editaveis do agendador no arquivo .env."""
+    horarios = normalizar_scheduler_horarios(scheduler_horarios)
+    if not horarios:
+        raise ValueError("Selecione pelo menos um horario para o agendador.")
+
+    valores = {
+        "SCHEDULER_ENABLED": _bool_para_env(scheduler_enabled),
+        "SCHEDULER_RUN_ON_START": _bool_para_env(scheduler_run_on_start),
+        "SCHEDULER_TIMES": ",".join(horarios),
+        "SCHEDULER_MAX_EXTRACTIONS_PER_RUN": str(
+            max(1, int(scheduler_max_extractions_per_run))
+        ),
+        "SCHEDULER_MAX_VALIDATIONS_PER_RUN": str(
+            max(1, int(scheduler_max_validations_per_run))
+        ),
+    }
+
+    _atualizar_env(valores)

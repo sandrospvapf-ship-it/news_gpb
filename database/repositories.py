@@ -502,7 +502,14 @@ def salvar_noticia(session: Session, dados_noticia: dict[str, Any]) -> Noticia:
             if noticia_com_mesmo_hash:
                 return noticia_com_mesmo_hash
 
+        from services.slug_service import gerar_slug_unico
+
         noticia = Noticia(
+            slug=gerar_slug_unico(
+                session,
+                dados_noticia.get("titulo") or dados_noticia.get("subtitulo"),
+                dados_noticia["url"],
+            ),
             fonte_id=dados_noticia["fonte_id"],
             url=dados_noticia["url"],
             titulo=dados_noticia.get("titulo"),

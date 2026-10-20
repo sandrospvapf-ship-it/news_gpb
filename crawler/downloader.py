@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import socket
 import warnings
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from dotenv import load_dotenv
 from requests import Response
 from requests.exceptions import ProxyError, RequestException, SSLError
 from urllib3.exceptions import InsecureRequestWarning
+from urllib3.util import connection as urllib3_connection
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +44,20 @@ def obter_ssl_verify() -> bool | str:
 def usar_proxies_do_ambiente() -> bool:
     """Controla se requests deve herdar HTTP_PROXY/HTTPS_PROXY do ambiente."""
     return str_para_bool(os.getenv("REQUEST_TRUST_ENV"), False)
+
+
+def forcar_ipv4() -> bool:
+    """Evita atrasos quando a rede anuncia IPv6, mas nao consegue conecta-lo."""
+    return str_para_bool(os.getenv("REQUEST_FORCE_IPV4"), False)
+
+
+def configurar_familia_enderecos() -> None:
+    """Restringe as conexoes do urllib3 a IPv4 quando configurado no projeto."""
+    if forcar_ipv4():
+        urllib3_connection.allowed_gai_family = lambda: socket.AF_INET
+
+
+configurar_familia_enderecos()
 
 
 def obter_config_requisicao() -> dict[str, Any]:

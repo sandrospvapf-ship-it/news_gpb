@@ -16,7 +16,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from database.db import SessionLocal
-from database.models import Noticia
+from database.models import ExecucaoMonitoramento, Noticia
 from services.auth_service import (
     SESSION_COOKIE_NAME,
     autenticar_usuario,
@@ -24,13 +24,14 @@ from services.auth_service import (
     criar_token_sessao,
     obter_config_auth,
     obter_usuario_token_sessao,
-    verificar_token_sessao,
 )
 from database.repositories import marcar_noticia_como_irrelevante
 from services.summary_service import gerar_resumo_extrativo
+from services.timezone_service import formatar_data_execucao_local
 
 
 HTML_PATH = Path(__file__).with_name("noticias_revisadas.html")
+PF_IMAGE_PATH = PROJECT_ROOT / "images" / "pf.png"
 DEFAULT_HOST = os.getenv("REVISADAS_HOST", "0.0.0.0")
 DEFAULT_PORT = int(os.getenv("REVISADAS_PORT", "8600"))
 
@@ -137,6 +138,64 @@ def _data_referencia_noticia(noticia: Noticia) -> datetime | None:
     return None
 
 
+def _ultima_validacao_em(session) -> str:
+    execucoes = (
+        session.query(ExecucaoMonitoramento)
+        .filter(ExecucaoMonitoramento.data_fim.isnot(None))
+        .order_by(ExecucaoMonitoramento.data_fim.desc())
+        .limit(100)
+        .all()
+    )
+    for execucao in execucoes:
+        try:
+            resumo = json.loads(execucao.resumo_json or "{}")
+        except json.JSONDecodeError:
+            continue
+        validacao = resumo.get("validacao")
+        if isinstance(validacao, dict) and "total_processados" in validacao:
+            return formatar_data_execucao_local(execucao.data_fim)
+    return "Nenhuma validacao registrada"
+
+
+def _noticia_revisada_para_dict(
+    noticia: Noticia,
+    limite_30_dias: datetime,
+) -> dict:
+    data_referencia = _data_referencia_noticia(noticia)
+    resumo = (
+        noticia.texto_resumo
+        or gerar_resumo_extrativo(
+            noticia.texto,
+            titulo=noticia.titulo,
+            subtitulo=noticia.subtitulo,
+            limite=500,
+        )
+        or noticia.subtitulo
+        or noticia.titulo
+        or ""
+    )
+    return {
+        "id": noticia.id,
+        "slug": noticia.slug,
+        "data": _data_exibicao(data_referencia),
+        "data_iso": _data_iso(data_referencia),
+        "ultimos_30_dias": bool(
+            data_referencia and data_referencia >= limite_30_dias
+        ),
+        "titulo": noticia.titulo or noticia.subtitulo or "Sem titulo",
+        "subtitulo": noticia.subtitulo or noticia.titulo or "",
+        "resumo": resumo,
+        "texto": resumo,
+        "texto_completo": noticia.texto or "",
+        "cidade": _texto_municipios(noticia.municipios_encontrados),
+        "fonte": noticia.fonte.nome if noticia.fonte else "",
+        "palavras_chave": _texto_palavras_chave(
+            noticia.palavras_chave_encontradas
+        ),
+        "url": _url_segura(noticia.url),
+    }
+
+
 def listar_noticias_revisadas(admin: bool = False) -> dict:
     """Consulta em tempo real as noticias revisadas para a pagina HTML."""
     limite_30_dias = datetime.utcnow() - timedelta(days=30)
@@ -152,49 +211,40 @@ def listar_noticias_revisadas(admin: bool = False) -> dict:
             .all()
         )
 
-        itens: list[dict] = []
-        for noticia in noticias:
-            data_referencia = _data_referencia_noticia(noticia)
-            resumo = (
-                noticia.texto_resumo
-                or gerar_resumo_extrativo(
-                    noticia.texto,
-                    titulo=noticia.titulo,
-                    subtitulo=noticia.subtitulo,
-                    limite=500,
-                )
-                or noticia.subtitulo
-                or noticia.titulo
-                or ""
-            )
-
-            itens.append(
-                {
-                    "id": noticia.id,
-                    "data": _data_exibicao(data_referencia),
-                    "data_iso": _data_iso(data_referencia),
-                    "ultimos_30_dias": bool(
-                        data_referencia and data_referencia >= limite_30_dias
-                    ),
-                    "titulo": noticia.titulo or noticia.subtitulo or "Sem titulo",
-                    "subtitulo": noticia.subtitulo or noticia.titulo or "",
-                    "resumo": resumo,
-                    "texto": resumo,
-                    "texto_completo": noticia.texto or "",
-                    "cidade": _texto_municipios(noticia.municipios_encontrados),
-                    "fonte": noticia.fonte.nome if noticia.fonte else "",
-                    "palavras_chave": _texto_palavras_chave(
-                        noticia.palavras_chave_encontradas
-                    ),
-                    "url": _url_segura(noticia.url),
-                }
-            )
+        itens = [
+            _noticia_revisada_para_dict(noticia, limite_30_dias)
+            for noticia in noticias
+        ]
 
         return {
-            "gerado_em": datetime.now().strftime("%d/%m/%Y %H:%M"),
+            "ultima_validacao_em": _ultima_validacao_em(session),
             "total": len(itens),
             "admin": admin,
             "noticias": itens,
+        }
+    finally:
+        session.close()
+
+
+def obter_noticia_revisada(
+    identificador: int | str,
+    admin: bool = False,
+) -> dict | None:
+    limite_30_dias = datetime.utcnow() - timedelta(days=30)
+    session = SessionLocal()
+    try:
+        query = session.query(Noticia).filter(Noticia.revisada.is_(True))
+        if isinstance(identificador, int) or str(identificador).isdigit():
+            query = query.filter(Noticia.id == int(identificador))
+        else:
+            query = query.filter(Noticia.slug == str(identificador))
+        noticia = query.first()
+        if not noticia:
+            return None
+        return {
+            "ultima_validacao_em": _ultima_validacao_em(session),
+            "admin": admin,
+            "noticia": _noticia_revisada_para_dict(noticia, limite_30_dias),
         }
     finally:
         session.close()
@@ -209,12 +259,6 @@ class RevisadasHandler(BaseHTTPRequestHandler):
                 return valor
         return None
 
-    def _autenticado(self) -> bool:
-        config = obter_config_auth()
-        if not config.enabled:
-            return True
-        return verificar_token_sessao(self._cookie_sessao(), ambiente="dynamic")
-
     def _usuario_autenticado(self) -> str | None:
         config = obter_config_auth()
         if not config.enabled:
@@ -226,6 +270,14 @@ class RevisadasHandler(BaseHTTPRequestHandler):
 
     def _redirecionar(self, destino: str) -> None:
         self.send_response(303)
+        self.send_header("Location", destino)
+        self.send_header("Content-Length", "0")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+    def _redirecionar_permanente(self, destino: str) -> None:
+        self.send_response(308)
         self.send_header("Location", destino)
         self.send_header("Content-Length", "0")
         self.send_header("Connection", "close")
@@ -315,11 +367,12 @@ class RevisadasHandler(BaseHTTPRequestHandler):
 </head>
 <body>
   <form method="post" action="/login">
-    <h1>Acesso restrito</h1>
+    <h1>Area administrativa</h1>
     {mensagem}
     <label>Usuario<input name="usuario" autocomplete="username" required></label>
     <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
     <button type="submit">Entrar</button>
+    <p><a href="/noticias-revisadas">Voltar para as noticias</a></p>
   </form>
 </body>
 </html>
@@ -376,7 +429,7 @@ class RevisadasHandler(BaseHTTPRequestHandler):
         parametros = parse_qs(url_requisicao.query)
 
         if caminho == "/login":
-            if self._autenticado():
+            if self._usuario_admin():
                 self._redirecionar("/noticias-revisadas")
             else:
                 self._enviar_login()
@@ -384,7 +437,7 @@ class RevisadasHandler(BaseHTTPRequestHandler):
 
         if caminho == "/logout":
             self.send_response(303)
-            self.send_header("Location", "/login")
+            self.send_header("Location", "/noticias-revisadas")
             self._limpar_cookie_sessao()
             self.send_header("Content-Length", "0")
             self.send_header("Connection", "close")
@@ -392,7 +445,23 @@ class RevisadasHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             return
 
-        if caminho in {"/", "/noticias-revisadas"}:
+        if caminho == "/images/pf.png":
+            if not PF_IMAGE_PATH.exists():
+                self._enviar_json({"erro": "Imagem nao encontrada."}, status=404)
+                return
+            self._enviar_bytes(PF_IMAGE_PATH.read_bytes(), "image/png")
+            return
+
+        rota_noticia = caminho.startswith("/noticias-revisadas/")
+        if caminho in {"/", "/noticias-revisadas"} or rota_noticia:
+            if rota_noticia:
+                identificador = caminho.removeprefix("/noticias-revisadas/")
+                if not identificador or any(
+                    caractere not in "abcdefghijklmnopqrstuvwxyz0123456789-"
+                    for caractere in identificador
+                ):
+                    self._enviar_json({"erro": "Noticia invalida."}, status=404)
+                    return
             auth_token = parametros.get("auth_token", [""])[0]
             usuario_token = obter_usuario_token_sessao(
                 auth_token,
@@ -400,26 +469,55 @@ class RevisadasHandler(BaseHTTPRequestHandler):
             )
             if usuario_token:
                 self._redirecionar_com_cookie_sessao(
-                    "/noticias-revisadas",
+                    caminho if rota_noticia else "/noticias-revisadas",
                     criar_token_sessao(usuario_token, ambiente="dynamic"),
                 )
                 return
 
-            if not self._autenticado():
-                self._redirecionar("/login")
+
+            if rota_noticia and identificador.isdigit():
+                dados = obter_noticia_revisada(int(identificador))
+                if not dados:
+                    self._enviar_json(
+                        {"erro": "Noticia revisada nao encontrada."},
+                        status=404,
+                    )
+                    return
+                self._redirecionar_permanente(
+                    f"/noticias-revisadas/{dados['noticia']['slug']}"
+                )
                 return
+
             conteudo = HTML_PATH.read_bytes()
             self._enviar_bytes(conteudo, "text/html; charset=utf-8")
             return
 
         if caminho == "/api/noticias-revisadas":
-            if not self._autenticado():
-                self._enviar_json({"erro": "Nao autenticado."}, status=401)
-                return
             try:
                 self._enviar_json(
                     listar_noticias_revisadas(admin=self._usuario_admin())
                 )
+            except Exception as exc:
+                self._enviar_json({"erro": str(exc)}, status=500)
+            return
+
+        if caminho.startswith("/api/noticias-revisadas/"):
+            identificador = caminho.removeprefix("/api/noticias-revisadas/")
+            if not identificador:
+                self._enviar_json({"erro": "Noticia invalida."}, status=404)
+                return
+            try:
+                dados = obter_noticia_revisada(
+                    identificador,
+                    admin=self._usuario_admin(),
+                )
+                if not dados:
+                    self._enviar_json(
+                        {"erro": "Noticia revisada nao encontrada."},
+                        status=404,
+                    )
+                else:
+                    self._enviar_json(dados)
             except Exception as exc:
                 self._enviar_json({"erro": str(exc)}, status=500)
             return
@@ -432,11 +530,11 @@ class RevisadasHandler(BaseHTTPRequestHandler):
         if caminho.startswith("/api/noticias-revisadas/") and caminho.endswith(
             "/irrelevante"
         ):
-            if not self._autenticado():
-                self._enviar_json({"erro": "Nao autenticado."}, status=401)
-                return
             if not self._usuario_admin():
-                self._enviar_json({"erro": "Acesso negado."}, status=403)
+                self._enviar_json(
+                    {"erro": "Autenticacao de administrador necessaria."},
+                    status=403,
+                )
                 return
             try:
                 partes = [parte for parte in caminho.split("/") if parte]
@@ -464,7 +562,10 @@ class RevisadasHandler(BaseHTTPRequestHandler):
             usuario = dados.get("usuario", [""])[0]
             senha = dados.get("senha", [""])[0]
 
-            if autenticar_usuario(usuario, senha, ambiente="dynamic"):
+            if (
+                usuario.strip() == "admin"
+                and autenticar_usuario(usuario, senha, ambiente="dynamic")
+            ):
                 self.send_response(303)
                 self.send_header("Location", "/noticias-revisadas")
                 self._enviar_cookie_sessao(

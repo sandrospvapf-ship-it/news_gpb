@@ -91,6 +91,7 @@ class Noticia(TimestampMixin, Base):
     __tablename__ = "noticias"
 
     id = Column(Integer, primary_key=True, index=True)
+    slug = Column(String(200), nullable=True, unique=True, index=True)
     fonte_id = Column(Integer, ForeignKey("fontes.id"), nullable=False, index=True)
     url = Column(String(1000), nullable=False, unique=True, index=True)
     titulo = Column(String(500), nullable=True)
