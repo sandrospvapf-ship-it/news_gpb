@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-load_dotenv(PROJECT_ROOT / ".env")
+load_dotenv(Path(os.getenv("MONITOR_ENV_FILE", str(PROJECT_ROOT / ".env"))))
 
 from database.db import get_db_session, testar_conexao
 from database.init_db import init_db

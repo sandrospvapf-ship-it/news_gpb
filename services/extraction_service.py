@@ -20,6 +20,7 @@ from database.repositories import (
     salvar_texto_extraido,
 )
 from services.deduplication_service import gerar_hash_noticia
+from services.event_grouping_service import agrupar_texto
 from services.logging_service import obter_logger
 from services.monitor_service import obter_config_fonte_por_nome
 
@@ -128,7 +129,7 @@ def extrair_texto_url(session: Session, url_processada: UrlProcessada) -> dict[s
             texto_limpo,
         )
 
-        salvar_texto_extraido(
+        texto_extraido = salvar_texto_extraido(
             session,
             {
                 "url_processada_id": url_processada.id,
@@ -148,6 +149,14 @@ def extrair_texto_url(session: Session, url_processada: UrlProcessada) -> dict[s
             },
         )
         atualizar_status_url(session, url_processada.url, "texto_extraido")
+        # Uma falha de agrupamento nao invalida uma extracao ja preservada.
+        agrupamento = None
+        try:
+            vinculo = agrupar_texto(session, texto_extraido)
+            agrupamento = vinculo.tipo if vinculo else None
+        except Exception:
+            session.rollback()
+            logger.exception("Agrupamento adiado para a validacao: %s", url_processada.url)
         logger.info(
             "Texto extraido com sucesso: %s (%s caracteres).",
             url_processada.url,
@@ -157,6 +166,7 @@ def extrair_texto_url(session: Session, url_processada: UrlProcessada) -> dict[s
         return {
             "url": url_processada.url,
             "sucesso": True,
+            "agrupamento": agrupamento,
             "ignorada": False,
             "titulo": artigo.get("titulo"),
             "texto_tamanho": texto_tamanho,

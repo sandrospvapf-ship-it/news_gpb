@@ -1,606 +1,431 @@
 # Monitor Notícias
 
-Projeto Python para monitoramento de notícias regionais e fontes oficiais de órgãos públicos.
+Aplicação local para coletar notícias de fontes cadastradas, extrair o conteúdo,
+validar relevância, eliminar duplicidades, revisar resultados e exportar os dados.
+A interface administrativa é uma aplicação web responsiva em HTML5, CSS3 e
+JavaScript puro, servida por uma API FastAPI.
 
-O objetivo do sistema é coletar URLs de notícias, extrair o texto das matérias e salvar apenas conteúdos que atendam simultaneamente a dois critérios:
+Para implantação no Ubuntu com Docker, PostgreSQL exclusivo e migração dos dados
+existentes, consulte o [guia de deploy](docs/DEPLOY_UBUNTU.md).
 
-- contenham pelo menos um município monitorado;
-- contenham pelo menos uma palavra-chave temática monitorada.
+O navegador não contém regras de negócio. Coleta, extração, normalização,
+validação, deduplicação, persistência, agendamento, consulta e exportação continuam
+sob responsabilidade dos módulos Python existentes.
 
-O projeto esta na Fase 8. A base estrutural, as configuracoes iniciais, a camada de banco de dados, o coletor de links, o extrator de texto, o validador de relevancia, o salvamento enriquecido das noticias relevantes e a interface administrativa em Streamlit estao preparados, mas ainda nao ha agendamento automatico, autenticacao, Google API ou integracoes com redes sociais.
+## Fluxo preservado
+
+1. As fontes ativas fornecem URLs por página, RSS ou sitemap.
+2. O coletor registra URLs novas e ignora as já conhecidas.
+3. O extrator baixa e transforma cada página em texto estruturado.
+4. Os validadores aplicam os municípios, temas e palavras-chave cadastrados.
+5. O serviço de deduplicação evita notícias repetidas.
+6. Notícias relevantes ficam disponíveis para revisão, consulta e exportação.
+7. Execuções manuais e agendadas são registradas no histórico e nos logs.
+
+A correspondência entre a interface anterior e a aplicação web está registrada na
+[matriz de equivalência funcional](docs/MATRIZ_EQUIVALENCIA.md).
+
+## Arquitetura
+
+```text
+Navegador (HTML/CSS/JavaScript)
+             |
+             v
+FastAPI: validação HTTP, autenticação, arquivos e respostas
+             |
+             v
+Serviços Python existentes
+   |         |          |          |
+coletores  validadores  SQLite/PostgreSQL  exportadores/agendador
+```
+
+Componentes principais:
+
+- `web_server.py`: ponto de entrada local do servidor Uvicorn.
+- `web/`: aplicação FastAPI, rotas, schemas e dependências HTTP.
+- `templates/`: documentos HTML servidos pela aplicação.
+- `static/`: CSS, JavaScript e recursos visuais, sem etapa de compilação.
+- `services/`: regras e orquestração do domínio.
+- `database/`: modelos, sessões e repositórios SQLAlchemy, com SQLite ou PostgreSQL.
+- `crawler/`: descoberta, download e extração das páginas.
+- `validators/`: normalização e critérios de relevância.
+- `config/`: fontes iniciais e configurações do monitoramento.
+- `cli/`: acesso às operações por linha de comando.
 
 ## Requisitos
 
-- Windows
-- Python 3.11 ou superior
-- Visual Studio Code
+- Windows 10/11 com PowerShell, ambiente principal deste projeto.
+- Python 3.11 ou superior. O interpretador local detectado durante a migração foi
+  Python 3.14.6.
+- Acesso à rede para instalar dependências e consultar as fontes externas.
+- Git é recomendado para versionamento, mas não é necessário para executar.
 
-## Criar Ambiente Virtual No Windows
-
-Entre na pasta do projeto:
-
-```powershell
-cd monitor_noticias
-```
-
-Crie e ative o ambiente virtual:
+Confirme o Python disponível:
 
 ```powershell
-python -m venv .venv
-.venv\Scripts\activate
+py --version
 ```
 
-## Instalar Dependências
+O banco é SQLite e não exige a instalação de um servidor separado.
+
+## Instalação no Windows
+
+Na raiz do projeto, crie o ambiente virtual e instale as dependências:
 
 ```powershell
-pip install -r requirements.txt
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install --upgrade pip
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-## Configurar O `.env`
+Se o comando `py -3.11` não estiver disponível, use um executável Python 3.11 ou
+superior, por exemplo `python -m venv .venv`.
 
-Copie o arquivo de exemplo:
+Crie a configuração local a partir do modelo:
 
 ```powershell
-copy .env.example .env
+Copy-Item .env.example .env
 ```
 
-Edite o arquivo `.env` se quiser alterar o banco, timeout das requisições, intervalo entre requisições, nível de log ou user agent.
+O arquivo `.env` contém configuração local e credenciais. Ele não deve ser
+adicionado ao Git. Nunca publique hashes, chaves de sessão ou valores reais desse
+arquivo.
 
-Em redes que anunciam IPv6 sem conectividade funcional, mantenha
-`REQUEST_FORCE_IPV4=true`. Essa opcao evita que cada requisicao aguarde os
-enderecos IPv6 expirarem antes de tentar IPv4.
+## Configuração do `.env`
 
-Variáveis disponíveis:
+Os valores abaixo correspondem ao modelo `.env.example`. Ajuste-os sem renomear as
+variáveis.
 
-- `DATABASE_URL`
-- `REQUEST_TIMEOUT`
-- `REQUEST_SLEEP_SECONDS`
-- `LOG_LEVEL`
-- `USER_AGENT`
-- `MAX_LINKS_PER_SOURCE`
-- `MAX_EXTRACTIONS_PER_RUN`
-- `MIN_ARTICLE_TEXT_LENGTH`
-- `NEWS_MIN_PUBLICATION_DATE`
-- `REQUEST_TRUST_ENV`
+### Banco de dados
 
-Por padrao, o sistema processa noticias a partir de `01/06/2026`.
-Para alterar esse corte temporal, ajuste no `.env`:
+| Variável | Finalidade |
+| --- | --- |
+| `DATABASE_URL` | URL SQLAlchemy. O padrão `sqlite:///monitor_noticias.db` usa o banco existente na raiz. |
+| `SQLITE_TIMEOUT_SECONDS` | Tempo de espera por bloqueios do SQLite antes de informar erro. |
 
-```env
-NEWS_MIN_PUBLICATION_DATE=2026-06-01
-```
+Não aponte testes ou experiências destrutivas para o banco principal.
 
-Noticias com data de publicacao conhecida anterior a essa data sao ignoradas durante a coleta/extracao/validacao. Quando a fonte informar datas em RSS, sitemap ou JSON do gov.br, os itens mais recentes sao priorizados.
+### Rede, coleta e extração
 
-## Inicializar O Banco
+| Variável | Finalidade |
+| --- | --- |
+| `REQUEST_TIMEOUT` | Timeout, em segundos, para requisições às fontes. |
+| `REQUEST_SLEEP_SECONDS` | Intervalo entre requisições para reduzir carga nas fontes. |
+| `USER_AGENT` | Identificação HTTP enviada pelo coletor. |
+| `REQUEST_TRUST_ENV` | Permite que `requests` utilize proxy e certificados definidos no ambiente. |
+| `REQUEST_FORCE_IPV4` | Prioriza IPv4 quando habilitado. |
+| `MAX_LINKS_PER_SOURCE` | Máximo de links aceitos por fonte em uma coleta. |
+| `MAX_DISCOVERY_PAGES_PER_SOURCE` | Máximo de páginas percorridas para descobrir links. |
+| `MAX_EXTRACTIONS_PER_RUN` | Limite padrão de extrações por rodada. |
+| `MIN_ARTICLE_TEXT_LENGTH` | Comprimento mínimo para aceitar um texto como artigo. |
+| `NEWS_MIN_PUBLICATION_DATE` | Data mínima de publicação no formato `AAAA-MM-DD`. |
 
-O banco usa SQLAlchemy e, por padrão, SQLite:
+### Servidor web
+
+| Variável | Finalidade |
+| --- | --- |
+| `WEB_HOST` | Interface de rede do Uvicorn. O padrão seguro `127.0.0.1` aceita somente conexões locais. |
+| `WEB_PORT` | Porta HTTP; o padrão é `8600`. |
+| `WEB_MAX_REQUEST_BODY_BYTES` | Tamanho máximo aceito para corpos JSON e formulários; o padrão é `1048576` bytes. |
+| `WEB_ALLOWED_ORIGINS` | Origens adicionais autorizadas para mutações, separadas por vírgula. Vazio mantém somente a mesma origem. |
+| `REVISADAS_PUBLIC_URL` | Mantida para compatibilidade com `.env` anteriores; a interface consolidada usa `/noticias-revisadas` na mesma origem. |
+
+Por padrão, `WEB_HOST=127.0.0.1` limita o acesso à própria máquina. Para
+habilitar acesso pela rede local de forma explícita, use `WEB_HOST=0.0.0.0`.
+A página de notícias revisadas acompanha automaticamente o mesmo endereço e porta.
+
+### Autenticação
+
+| Variável | Finalidade |
+| --- | --- |
+| `AUTH_ENABLED` | Ativa ou desativa o login. Em rede, mantenha a autenticação ativa. |
+| `AUTH_USERNAME` | Usuário administrativo no formato legado de usuário único. |
+| `AUTH_PASSWORD_HASH` | Hash PBKDF2 do usuário administrativo legado. Nunca use senha em texto puro. |
+| `AUTH_USERS` | Configuração multiusuário opcional no formato `usuario|hash|audiencias`, com usuários separados por `;`. |
+| `AUTH_SESSION_SECRET` | Segredo longo e aleatório usado para assinar sessões. |
+| `AUTH_SESSION_HOURS` | Validade da sessão, em horas. |
+| `AUTH_COOKIE_SECURE` | Use `true` quando o navegador acessar a aplicação exclusivamente por HTTPS; no HTTP local, mantenha `false`. |
+
+Gere um hash sem colocar a senha no histórico do PowerShell:
 
 ```powershell
-python app.py
+.venv\Scripts\python.exe -c "from getpass import getpass; from services.auth_service import gerar_hash_senha; print(gerar_hash_senha(getpass('Senha: ')))"
 ```
 
-Esse comando cria as tabelas e cadastra fontes, municípios, temas e palavras-chave iniciais, evitando duplicação em execuções posteriores.
-
-## Executar O Teste Inicial
-
-Com o ambiente virtual ativo e as dependências instaladas:
+Gere também um segredo de sessão próprio:
 
 ```powershell
-python app.py
+.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-A saída esperada informa os totais do banco, fontes, municípios, temas, palavras-chave, URLs processadas e notícias salvas, finalizando com:
+O modelo padrão usa `AUTH_USERNAME` e `AUTH_PASSWORD_HASH`, deixando
+`AUTH_USERS=` vazio. Para habilitar vários usuários, preencha `AUTH_USERS` com
+o hash PBKDF2 real de cada conta, por exemplo:
 
-```text
-Fase 8 - Interface administrativa disponivel.
+```dotenv
+AUTH_USERS=admin|HASH_REAL|streamlit,dynamic;usuario_dinamico|HASH_REAL|dynamic
 ```
 
-## Fase 1
+Quando o mesmo nome de usuário aparece em `AUTH_USERS` e em `AUTH_USERNAME`, a
+entrada de `AUTH_USERS` tem precedência. Portanto, não deixe hashes de exemplo
+nessa variável e não espere que `AUTH_PASSWORD_HASH` substitua o hash do usuário
+duplicado.
 
-Nesta fase foram implementados:
+O identificador de audiência `streamlit` em `AUTH_USERS` é mantido somente como
+compatibilidade com configurações administrativas existentes. A nova aplicação
+aceita esse valor legado, mas não depende do pacote ou do servidor antigo.
+`dynamic` identifica o acesso destinado à página de notícias revisadas. Não remova
+essas audiências de um `.env` em uso sem antes revisar as permissões dos usuários.
 
-- configuração de fontes, municípios e palavras-chave;
-- conexão com banco via SQLAlchemy;
-- modelos iniciais;
-- criação das tabelas;
-- carga inicial das fontes monitoradas;
-- `app.py` simples para validar que o projeto carrega corretamente.
+### Agendador e supervisor
 
-As próximas fases poderão implementar coleta de links, RSS, sitemap, download de páginas, extração de artigos, validação textual, deduplicação, relatórios, interface Streamlit e agendamento.
+| Variável | Finalidade |
+| --- | --- |
+| `SCHEDULER_ENABLED` | Habilita o processo independente do agendador. |
+| `SCHEDULER_TIMES` | Horários diários, separados por vírgula, no fuso `America/Sao_Paulo`. |
+| `SCHEDULER_MAX_EXTRACTIONS_PER_RUN` | Limite de extrações em cada rodada agendada. |
+| `SCHEDULER_MAX_VALIDATIONS_PER_RUN` | Limite de validações em cada rodada agendada. |
+| `SCHEDULER_RUN_ON_START` | Executa uma rodada ao iniciar o agendador. |
+| `SERVICES_RESTART_ENABLED` | Habilita o reinício preventivo diário pelo supervisor. |
+| `SERVICES_RESTART_TIME` | Horário diário do reinício, no formato `HH:MM`. |
 
-## Fase 2 — Banco de dados
+Um bloqueio entre processos impede sobreposição entre execução manual e agendada.
+Quando já existe uma rodada em andamento, a nova solicitação é recusada de forma
+controlada e registrada no log.
 
-Nesta fase foi aprimorada a camada de persistência com SQLAlchemy e SQLite por padrão.
+### Logs
 
-Tabelas criadas:
+| Variável | Finalidade |
+| --- | --- |
+| `LOG_LEVEL` | Nível de log, como `INFO`, `WARNING` ou `ERROR`. |
+| `LOG_DIR` | Diretório dos logs; o padrão é `logs`. |
+| `LOG_FILE` | Nome do log principal. |
+| `LOG_MAX_BYTES` | Tamanho máximo de cada arquivo antes da rotação. |
+| `LOG_BACKUP_COUNT` | Quantidade de arquivos antigos preservados pela rotação. |
 
-- `fontes`
-- `urls_processadas`
-- `noticias`
+## Iniciar a aplicação
 
-A tabela `fontes` armazena os sites jornalísticos e fontes oficiais monitoradas, incluindo nome, domínio, URL base, tipo de fonte, prioridade, órgão oficial e confiabilidade da fonte.
-
-A tabela `urls_processadas` registra URLs coletadas pelo sistema e seu status de processamento. Os status iniciais são `pendente`, `processada_relevante`, `processada_irrelevante` e `erro`.
-
-A tabela `noticias` armazena as notícias consideradas relevantes, com URL única, texto, metadados, municípios encontrados, temas encontrados, palavras-chave encontradas, hash de conteúdo e dados da fonte.
-
-Também foram adicionados:
-
-- repositório de operações de banco em `database/repositories.py`;
-- carga inicial de fontes em `database/seed.py`;
-- função `testar_conexao()` em `database/db.py`;
-- função `reset_db(confirmacao=True)` para uso manual em desenvolvimento;
-- serviço de deduplicação por hash;
-- serviço de resumo do banco.
-
-Para inicializar o banco e executar o teste da Fase 2:
+A forma principal e mais simples de iniciar somente a aplicação web é:
 
 ```powershell
-.venv\Scripts\activate
-python app.py
+.venv\Scripts\python.exe web_server.py
 ```
 
-O comando cria as tabelas, insere fontes novas se ainda não existirem, evita duplicação em execuções posteriores e imprime um resumo do banco.
+Abra no navegador:
 
-## Fase 3 — Cadastro de fontes, municípios e palavras-chave
+- aplicação administrativa: <http://127.0.0.1:8600>
+- notícias revisadas: <http://127.0.0.1:8600/noticias-revisadas>
+- verificação de saúde: <http://127.0.0.1:8600/api/health>
 
-Nesta fase, municípios, temas e palavras-chave passaram a ficar cadastrados no banco de dados.
+Interrompa o servidor no terminal com `Ctrl+C`.
 
-Os arquivos `config/municipios.py` e `config/palavras_chave.py` continuam existindo, mas agora servem como carga inicial para popular o banco. A inicialização evita duplicações, então executar `python app.py` várias vezes não cria registros repetidos.
+O comando acima não inicia o agendador separado. Para manter servidor e agendador
+ativos continuamente, use o supervisor descrito a seguir.
 
-Novas tabelas criadas:
+## Supervisor e agendador separado
 
-- `municipios_monitorados`
-- `temas_monitorados`
-- `palavras_chave_monitoradas`
+O supervisor inicia o servidor web e, quando `SCHEDULER_ENABLED=true`, também inicia
+`app.py --iniciar-agendador` em outro processo. Ele monitora o health check, reinicia
+processos encerrados, aplica o reinício preventivo e recarrega o agendador quando a
+configuração correspondente muda.
 
-A tabela `municipios_monitorados` armazena os municípios de interesse, com nome normalizado, estado, status ativo/inativo e observação opcional.
-
-A tabela `temas_monitorados` armazena os grupos temáticos usados na classificação futura das notícias.
-
-A tabela `palavras_chave_monitoradas` armazena os termos vinculados a cada tema, com peso, status ativo/inativo e observação opcional.
-
-Para inicializar ou atualizar a carga básica:
-
-```powershell
-python app.py
-```
-
-Comandos CLI disponíveis:
-
-```powershell
-python -m cli.cadastro_cli listar-municipios
-python -m cli.cadastro_cli adicionar-municipio "Reserva do Iguaçu"
-python -m cli.cadastro_cli listar-temas
-python -m cli.cadastro_cli adicionar-tema "ambiental" --descricao "Crimes e ocorrências ambientais"
-python -m cli.cadastro_cli adicionar-palavra "ambiental" "crime ambiental"
-python -m cli.cadastro_cli listar-palavras
-```
-
-Também é possível listar apenas registros ativos:
-
-```powershell
-python -m cli.cadastro_cli listar-municipios --somente-ativos
-python -m cli.cadastro_cli listar-temas --somente-ativos
-python -m cli.cadastro_cli listar-palavras --somente-ativas
-```
-
-## Fase 4 — Coletor de links
-
-Nesta fase, o sistema passou a coletar URLs candidatas a notícias nas fontes monitoradas.
-
-O coletor ainda não extrai o texto completo das matérias, não valida município + palavra-chave e não salva registros na tabela `noticias`. Ele apenas encontra links candidatos e registra cada URL em `urls_processadas` com status `pendente`.
-
-A coleta usa:
-
-- páginas de entrada configuradas em `config/fontes.py`;
-- RSS/feed, quando disponível;
-- sitemap, quando disponível.
-
-O sistema evita duplicação por URL. Se uma URL já existir, a data de última verificação é atualizada, sem sobrescrever status já processados como `processada_relevante` ou `processada_irrelevante`.
-
-Antes de coletar, ative o ambiente virtual:
-
-```powershell
-.venv\Scripts\activate
-```
-
-Comandos principais:
-
-```powershell
-python app.py
-python -m cli.monitor_cli coletar-links
-python -m cli.monitor_cli coletar-links --fonte "CGN"
-python -m cli.monitor_cli listar-pendentes --limite 20
-python -m cli.monitor_cli resumo
-```
-
-Também é possível executar a coleta pelo `app.py`:
-
-```powershell
-python app.py --coletar-links
-```
-
-## Fase 5 — Extrator de texto
-
-Nesta fase, o sistema passou a extrair texto das URLs com status `pendente`.
-
-O texto extraído é salvo na tabela intermediária `textos_extraidos`. Quando a extração funciona, a URL em `urls_processadas` muda de `pendente` para `texto_extraido`. Quando falha, a URL muda para `erro` e a mensagem fica registrada no campo de erro da URL.
-
-A validação por município e palavra-chave ainda não é feita nesta fase. O sistema ainda não salva notícias relevantes na tabela `noticias`; isso fica para a próxima fase.
-
-O extrator usa:
-
-- `trafilatura` como método principal;
-- `readability-lxml` como fallback;
-- `BeautifulSoup` como fallback final.
-
-Comandos principais:
-
-```powershell
-.venv\Scripts\activate
-python -m cli.monitor_cli coletar-links --fonte "CGN"
-python -m cli.monitor_cli extrair-textos --fonte "CGN" --limite 10
-python -m cli.monitor_cli listar-textos --limite 20
-python -m cli.monitor_cli resumo
-```
-
-Também é possível executar a extração pelo `app.py`:
-
-```powershell
-python app.py --extrair-textos --limite 20
-```
-
-## Fase 6 — Validador de relevância
-
-Nesta fase, o sistema passou a analisar os textos extraídos e aplicar a regra central de relevância:
-
-```text
-município monitorado encontrado + palavra-chave temática encontrada
-```
-
-Somente textos que contêm pelo menos um município monitorado ativo e pelo menos uma palavra-chave ativa vinculada a tema ativo são salvos na tabela `noticias`.
-
-Quando a notícia é relevante, a URL em `urls_processadas` muda para `processada_relevante`. Quando não contém município ou não contém palavra-chave temática, a URL muda para `processada_irrelevante` e o motivo do descarte é salvo em `motivo_descarte`.
-
-As listas de municípios, temas e palavras-chave vêm do banco de dados. As comparações usam texto normalizado, removendo acentos e diferenças de maiúsculas/minúsculas.
-
-Comandos principais:
-
-```powershell
-.venv\Scripts\activate
-
-python -m cli.monitor_cli coletar-links --fonte "CGN"
-python -m cli.monitor_cli extrair-textos --fonte "CGN" --limite 10
-python -m cli.monitor_cli validar-relevancia --fonte "CGN" --limite 10
-python -m cli.monitor_cli listar-noticias --limite 20
-python -m cli.monitor_cli resumo
-```
-
-Também é possível executar a validação pelo `app.py`:
-
-```powershell
-python app.py --validar-relevancia --limite 20
-```
-
-## Fase 7 - Salvamento das noticias relevantes
-
-Nesta fase, as noticias relevantes passaram a ser salvas com dados enriquecidos para consulta, revisao e exportacao.
-
-A tabela `noticias` agora armazena, alem dos campos anteriores, resumo do texto, tamanho do texto, vinculos com a URL processada e o texto extraido, quantidades de municipios/temas/palavras-chave, score de relevancia, status de revisao e observacao.
-
-Foi criada tambem a tabela `ocorrencias_termos_noticias`, usada para registrar de forma estruturada cada municipio, tema e palavra-chave que justificou o salvamento da noticia.
-
-As noticias podem ser consultadas por fonte, municipio, tema, palavra-chave e status de revisao. Tambem e possivel marcar uma noticia como revisada e exportar resultados em CSV ou JSON. O CSV usa `utf-8-sig` para abrir corretamente no Excel no Windows.
-
-Comandos principais:
-
-```powershell
-.venv\Scripts\activate
-
-python -m cli.monitor_cli coletar-links --fonte "CGN"
-python -m cli.monitor_cli extrair-textos --fonte "CGN" --limite 10
-python -m cli.monitor_cli validar-relevancia --fonte "CGN" --limite 10
-
-python -m cli.monitor_cli listar-noticias --limite 20
-python -m cli.monitor_cli listar-noticias --municipio "Guarapuava"
-python -m cli.monitor_cli listar-noticias --tema "policial"
-python -m cli.monitor_cli listar-noticias --palavra "prisão"
-python -m cli.monitor_cli listar-noticias --fonte "CGN"
-python -m cli.monitor_cli listar-noticias --data-inicio "2026-01-01" --data-fim "2026-12-31"
-python -m cli.monitor_cli listar-noticias --nao-revisadas
-python -m cli.monitor_cli detalhar-noticia --id 1
-python -m cli.monitor_cli revisar-noticia --id 1 --observacao "Conferida manualmente."
-python -m cli.monitor_cli exportar-noticias --formato csv
-python -m cli.monitor_cli exportar-noticias --formato json
-python -m cli.monitor_cli exportar-noticias --formato html
-python -m cli.monitor_cli exportar-noticias --formato csv --municipio "Guarapuava"
-python -m cli.monitor_cli exportar-noticias --formato json --tema "policial"
-python -m cli.monitor_cli exportar-noticias --formato csv --data-inicio "2026-01-01"
-python -m cli.monitor_cli resumo
-```
-
-Tambem e possivel exportar pelo `app.py`:
-
-```powershell
-python app.py --exportar-noticias csv
-python app.py --exportar-noticias json
-```
-
-## Visualizacao HTML de noticias revisadas
-
-Existe uma pagina HTML dinamica para consulta simples das noticias ja revisadas.
-Ela consulta o banco em tempo real, mostra por padrao as noticias dos ultimos
-30 dias e permite alternar para noticias anteriores.
-
-Execute:
-
-```powershell
-python -m ui.revisadas_server
-```
-
-Depois acesse:
-
-```text
-http://127.0.0.1:8600
-```
-
-## Fase 8 - Interface administrativa
-
-A Fase 8 adiciona uma interface administrativa simples com Streamlit para uso visual do sistema.
-
-Execute a partir da raiz do projeto:
-
-```powershell
-.venv\Scripts\activate
-streamlit run ui/streamlit_app.py
-```
-
-Se o executavel `streamlit.exe` ficar preso no PowerShell, use a forma equivalente via Python:
-
-```powershell
-.venv\Scripts\python.exe -m streamlit run ui/streamlit_app.py --server.port 8501
-```
-
-Paginas disponiveis:
-
-- Dashboard: resumo geral do banco, URLs, textos, noticias, revisoes e rankings simples.
-- Agendamento e logs: execucao manual do fluxo completo, historico e logs.
-- Validar noticias: revisao, classificacao, detalhe rapido e download em CSV/JSON.
-- Dados para coleta:
-  - Fontes da noticias: consulta de fontes cadastradas e ativacao/desativacao.
-  - Temas e palavras-chave: cadastro e controle de temas e termos monitorados.
-  - Municipios: listagem, cadastro, ativacao e desativacao.
-- Painel de consulta: filtros operacionais, rankings e consulta textual.
-- Exportacoes: exportacao filtrada em CSV ou JSON, mantendo copia na pasta `exports/`.
-- Ajuda: resumo do fluxo e comandos principais.
-
-A coleta nao roda automaticamente ao abrir a interface. O fluxo completo continua sendo:
-
-1. coletar links;
-2. extrair textos;
-3. validar relevancia;
-4. consultar ou exportar noticias.
-
-Na interface, a execucao manual do fluxo completo fica centralizada na pagina
-`Agendamento e logs`. A antiga pagina isolada de coleta manual foi removida do
-menu para manter a navegacao mais limpa.
-
-Os comandos CLI principais continuam disponiveis:
-
-```powershell
-python app.py
-python -m cli.monitor_cli coletar-links --fonte "CGN"
-python -m cli.monitor_cli extrair-textos --fonte "CGN" --limite 10
-python -m cli.monitor_cli validar-relevancia --fonte "CGN" --limite 10
-python -m cli.monitor_cli listar-noticias --limite 20
-python -m cli.monitor_cli exportar-noticias --formato csv
-python -m cli.monitor_cli resumo
-```
-
-## Tratamento de SSL no Windows
-
-O coletor foi configurado para não exigir validação de certificado SSL dos sites
-cadastrados. Isso evita que fontes oficiais ou regionais com cadeia de
-certificados incompleta interrompam a coleta.
-
-Na prática, o downloader usa `verify=False` nas requisições HTTPS e suprime o
-aviso `InsecureRequestWarning`. Essa regra é fixa no código para as coletas do
-projeto. Se ainda ocorrer algum erro TLS/SSL de conexão, ele será registrado
-como erro normal da URL/fonte, e o fluxo continuará com as demais fontes e URLs.
-
-Se a rede exigir proxy corporativo, ajuste `REQUEST_TRUST_ENV=true` e configure
-`HTTP_PROXY`/`HTTPS_PROXY` no ambiente do Windows. Não coloque credenciais no
-código.
-
-## Fase 9 - Painel de consulta
-
-A Fase 9 adiciona um painel operacional de consulta dentro da interface Streamlit.
-
-O painel permite:
-
-- pesquisar noticias relevantes por texto livre;
-- filtrar por fonte, tipo de fonte, orgao oficial, municipio, tema, palavra-chave, periodo, score minimo e revisao;
-- visualizar estatisticas dos resultados filtrados;
-- visualizar rankings de fontes, municipios, temas, palavras-chave, tipos de fonte e orgaos oficiais;
-- alternar os resultados entre tabela e cards;
-- detalhar uma noticia selecionada;
-- destacar no texto os termos encontrados e os termos pesquisados;
-- marcar noticias como revisadas;
-- adicionar ou atualizar observacoes;
-- exportar apenas os resultados filtrados em CSV ou JSON.
-
-Execute a interface:
-
-```powershell
-.venv\Scripts\activate
-streamlit run ui/streamlit_app.py
-```
-
-Na lateral, abra a pagina `Painel de consulta`.
-
-## Fase 10 - Agendamento e logs
-
-A Fase 10 adiciona agendamento automatico com APScheduler, logs estruturados com rotacao e historico de execucoes no banco de dados.
-
-O fluxo automatico executa, em sequencia:
-
-1. coleta de links das fontes ativas;
-2. extracao de textos pendentes;
-3. validacao de relevancia;
-4. registro do resumo da execucao;
-5. registro de erros sem derrubar todo o processo.
-
-Os logs ficam em `logs/monitor_noticias.log` por padrao e usam rotacao via `RotatingFileHandler`.
-Os horarios de inicio e fim das execucoes sao gravados internamente em UTC e
-exibidos no horario de Sao Paulo (`America/Sao_Paulo`) na interface e nos
-comandos de historico.
-
-Configuracao principal no `.env`:
-
-```env
-SCHEDULER_ENABLED=false
-SCHEDULER_TIMES=01:00,07:00,08:00,09:30,11:00,13:00,15:00,18:30,22:00
-SCHEDULER_MAX_EXTRACTIONS_PER_RUN=100
-SCHEDULER_MAX_VALIDATIONS_PER_RUN=100
-SCHEDULER_RUN_ON_START=false
-LOG_DIR=logs
-LOG_FILE=monitor_noticias.log
-LOG_MAX_BYTES=5242880
-LOG_BACKUP_COUNT=5
-```
-
-Para rodar uma vez, use `executar-agora`. Para manter rodando no terminal, use
-`iniciar` e interrompa com `Ctrl+C`. Quando `SCHEDULER_ENABLED=true`, o supervisor
-inicia o agendador como servico independente; ele nao depende de acesso ou login
-na interface Streamlit.
-
-Na interface, a pagina `Agendamento e logs` permite editar `SCHEDULER_ENABLED`,
-`SCHEDULER_RUN_ON_START`, os horarios diarios do agendador, o limite de extracao
-e o limite de validacao. Os horarios sao selecionados por caixas de selecao e
-usam o fuso `America/Sao_Paulo`. Por padrao, ficam ativos: 01:00, 07:00, 08:00,
-09:30, 11:00, 13:00, 15:00, 18:30 e 22:00.
-
-Comandos:
-
-```powershell
-.venv\Scripts\activate
-
-python -m cli.scheduler_cli executar-agora
-python -m cli.scheduler_cli executar-agora --limite-extracao 20 --limite-validacao 20
-python -m cli.scheduler_cli listar-execucoes
-python -m cli.scheduler_cli listar-execucoes --limite 20
-python -m cli.scheduler_cli detalhar-execucao --id 1
-python -m cli.scheduler_cli iniciar
-
-python -m cli.monitor_cli executar-fluxo --limite-extracao 20 --limite-validacao 20
-
-python app.py --executar-fluxo --limite-extracao 20 --limite-validacao 20
-python app.py --iniciar-agendador
-
-streamlit run ui/streamlit_app.py
-```
-
-Na interface Streamlit, abra a pagina `Agendamento e logs` para visualizar a configuracao atual, executar uma rodada manual, consultar historico, detalhar execucoes e ler as ultimas linhas do log.
-
-Em Windows, uma execucao permanente podera futuramente ser configurada no Agendador de Tarefas. Isso ainda nao e implementado nesta fase.
-
-## Solucao de problemas SQLite no Windows
-
-Se aparecer erro semelhante a:
-
-```text
-sqlite3.OperationalError: disk I/O error
-```
-
-verifique se ha outra instancia do Streamlit, CLI ou agendador usando o mesmo banco `monitor_noticias.db`. Feche processos duplicados e abra a interface novamente.
-
-O projeto usa SQLite local. Para reduzir conflitos entre leitura e escrita, a conexao configura:
-
-- caminho absoluto do banco;
-- `busy_timeout`;
-- `journal_mode=WAL`;
-- `synchronous=NORMAL`.
-
-A variavel abaixo controla o tempo de espera do SQLite quando o banco esta ocupado:
-
-```env
-SQLITE_TIMEOUT_SECONDS=60
-```
-
-Evite executar varias coletas manuais simultaneas. O agendador ja usa `max_instances=1` para impedir sobreposicao.
-
-## Resumo extrativo em Python
-
-O sistema usa um resumo extrativo simples, feito somente em Python, como resumo oficial das noticias.
-
-Esse resumo seleciona frases do proprio texto da noticia considerando frequencia de termos, relacao com titulo/subtitulo e posicao das frases no artigo. Ele nao usa ChatGPT, IA externa, Google API ou qualquer servico de terceiros.
-
-O campo `texto_resumo` da tabela `noticias` passa a ser preenchido por esse metodo e e usado nas telas do Streamlit, na pagina dinamica de noticias revisadas e nas exportacoes CSV/JSON/HTML.
-
-Ao executar:
-
-```powershell
-python app.py
-```
-
-o banco tambem recalcula resumos antigos para manter o mesmo padrao em todo o sistema.
-
-## Layout visual
-
-A interface Streamlit usa o visual padrao do proprio Streamlit, sem aplicacao de
-tema CSS customizado.
-
-Execute com:
-
-```powershell
-streamlit run ui/streamlit_app.py
-```
-
-A pagina dinamica em `ui/noticias_revisadas.html` e independente do Streamlit e
-mantem seu CSS proprio. Cada noticia revisada possui um botao de compartilhamento
-que gera uma URL permanente baseada no titulo, como
-`/noticias-revisadas/operacao-da-policia-federal-no-parana`. Ao abrir esse
-endereco, a pagina destaca a noticia e expande automaticamente o texto completo.
-Os enderecos antigos baseados no ID redirecionam para o novo formato.
-O botao `Compartilhar` abre uma janela com titulo, resumo e URL clicavel. O botao
-`Copiar` envia todo esse conteudo para a area de transferencia em formato adequado
-para encaminhamento pelo WhatsApp.
-
-## Supervisor e reinicio automatico dos servicos
-
-O projeto possui um supervisor portatil em `services/supervisor_service.py`.
-Ele inicia e monitora o Streamlit na porta 8502, a pagina dinamica na porta 8600
-e o agendador independente. Recupera os servicos quando um processo encerra ou
-deixa de responder e realiza o reinicio preventivo diario configurado no `.env`
-(04:00 por padrao). Alteracoes do agendador salvas pela interface sao detectadas
-e recarregadas pelo supervisor.
-O supervisor nao depende do Agendador de Tarefas do Windows.
-
-Para iniciar manualmente:
+Inicie o supervisor em segundo plano:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/start_supervisor.ps1
 ```
 
-No Windows, a inicializacao automatica apos o login pode ser instalada uma vez:
+Reinicie somente o servidor web e confirme o health check:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/restart_services.ps1
+```
+
+Para iniciar o supervisor automaticamente ao entrar no Windows, instale o atalho
+do usuário atual:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/install_supervisor_startup.ps1
 ```
 
-O supervisor e Python e pode ser levado para outro sistema operacional. Nesse
-caso, configure o mecanismo de inicializacao da plataforma (por exemplo,
-`systemd`) para executar `.venv/bin/python -m services.supervisor_service`.
+O estado do supervisor fica em `logs/service_supervisor.status.json`. Alterações de
+agendamento feitas pela interface são gravadas no `.env`; o supervisor detecta a
+mudança e recarrega apenas o processo necessário.
 
-A pagina `Agendamento e logs` mostra a saude do supervisor, o horario do ultimo
-reinicio e permite habilitar ou desabilitar o reinicio preventivo diario. Mesmo
-com o reinicio diario desabilitado, a recuperacao de processos com falha continua
-ativa enquanto o supervisor estiver rodando.
-
-Para testar a mesma rotina manualmente:
+Também é possível executar o agendador em primeiro plano, sem supervisor:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/restart_services.ps1
+.venv\Scripts\python.exe app.py --iniciar-agendador
 ```
+
+Use `Ctrl+C` para encerrá-lo.
+
+## Operação manual
+
+Na aplicação web, a área **Agendamento e logs** permite:
+
+- executar imediatamente o fluxo completo de coleta, extração e validação;
+- definir limites de extração e validação;
+- acompanhar o resultado e os erros da rodada;
+- consultar e detalhar o histórico de execuções;
+- visualizar logs recentes e o estado do supervisor;
+- alterar os horários e o estado do agendador.
+
+As demais áreas permitem administrar fontes, tipos de fonte, municípios, temas e
+palavras-chave; revisar notícias; pesquisar com os filtros existentes; e produzir
+as exportações CSV, JSON e HTML pelos serviços Python.
+
+### Operações equivalentes pela CLI
+
+Fluxo completo:
+
+```powershell
+.venv\Scripts\python.exe -m cli.monitor_cli executar-fluxo --limite-extracao 20 --limite-validacao 20
+```
+
+Etapas separadas:
+
+```powershell
+.venv\Scripts\python.exe -m cli.monitor_cli coletar-links
+.venv\Scripts\python.exe -m cli.monitor_cli extrair-textos --limite 20
+.venv\Scripts\python.exe -m cli.monitor_cli validar-relevancia --limite 20
+```
+
+Consulta e exportação:
+
+```powershell
+.venv\Scripts\python.exe -m cli.monitor_cli listar-noticias --limite 20
+.venv\Scripts\python.exe -m cli.monitor_cli exportar-noticias --formato csv
+.venv\Scripts\python.exe -m cli.monitor_cli exportar-noticias --formato json
+.venv\Scripts\python.exe -m cli.monitor_cli exportar-noticias --formato html
+```
+
+Execução e histórico do agendador:
+
+```powershell
+.venv\Scripts\python.exe -m cli.scheduler_cli executar-agora --limite-extracao 20 --limite-validacao 20
+.venv\Scripts\python.exe -m cli.scheduler_cli listar-execucoes --limite 20
+.venv\Scripts\python.exe -m cli.scheduler_cli detalhar-execucao --id 1
+```
+
+Cadastros também estão disponíveis em `python -m cli.cadastro_cli --help`, e a lista
+completa de opções de monitoramento em `python -m cli.monitor_cli --help`.
+
+## Testes
+
+Execute a suíte a partir da raiz:
+
+```powershell
+.venv\Scripts\python.exe -m pytest
+```
+
+Em outro sistema operacional, com o ambiente virtual ativo, o equivalente é:
+
+```bash
+python -m pytest
+```
+
+Não use o banco principal em testes que gravem dados. Testes de integração devem
+definir `DATABASE_URL` para um arquivo temporário antes de importar a aplicação.
+
+## Dados e arquivos gerados
+
+- Banco padrão: `monitor_noticias.db`, na raiz do projeto.
+- Arquivos auxiliares do SQLite: `monitor_noticias.db-wal` e
+  `monitor_noticias.db-shm`, quando o modo WAL estiver ativo.
+- Log principal: `logs/monitor_noticias.log`, salvo alteração no `.env`.
+- Log do supervisor: `logs/service_supervisor.log`.
+- Saída do servidor supervisionado: `logs/web_8600.out.log` e
+  `logs/web_8600.err.log` para a porta padrão.
+- Estado do supervisor: `logs/service_supervisor.status.json`.
+- Trava de execução: `logs/monitoramento.lock`.
+- Exportações persistidas: diretório `exports/`.
+
+Não apague o banco, arquivos WAL/SHM, logs ou exportações durante uma execução.
+
+## Backup seguro do SQLite ativo
+
+Para obter uma cópia consistente sem copiar parcialmente o WAL, use a API de backup
+do próprio SQLite. O comando abaixo cria um arquivo com data e hora em `backups/`:
+
+```powershell
+New-Item -ItemType Directory -Force backups | Out-Null
+$destinoBackup = "backups\monitor_noticias_$(Get-Date -Format yyyyMMdd_HHmmss).db"
+.venv\Scripts\python.exe -c "import sqlite3, sys; origem = sqlite3.connect('monitor_noticias.db'); destino = sqlite3.connect(sys.argv[1]); origem.backup(destino); destino.close(); origem.close()" $destinoBackup
+Write-Output "Backup criado em $destinoBackup"
+```
+
+Se optar por uma cópia comum de arquivos, primeiro pare servidor, supervisor,
+agendador e CLIs. Com o banco ativo, nunca copie apenas `monitor_noticias.db`:
+`-wal` e `-shm` podem conter transações ainda não consolidadas.
+
+## Diagnóstico
+
+### O servidor não inicia
+
+Confirme as dependências e verifique se a porta está ocupada:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+Get-NetTCPConnection -LocalPort 8600 -State Listen -ErrorAction SilentlyContinue
+```
+
+Se `WEB_PORT` foi alterada, use a mesma porta no diagnóstico e na URL. Não encerre
+um processo desconhecido sem confirmar sua identidade.
+
+### A página não responde
+
+Teste o endpoint sem depender do navegador:
+
+```powershell
+Invoke-WebRequest http://127.0.0.1:8600/api/health -UseBasicParsing
+```
+
+Consulte as últimas mensagens:
+
+```powershell
+Get-Content logs\web_8600.err.log -Tail 100
+Get-Content logs\monitor_noticias.log -Tail 100
+Get-Content logs\service_supervisor.log -Tail 100
+```
+
+Erros são exibidos pela interface e permanecem registrados nos logs; não os corrija
+apagando o histórico.
+
+### Erro de banco bloqueado
+
+- confirme que não há dois supervisores ou agendadores ativos;
+- evite iniciar simultaneamente o mesmo fluxo pela web e pela CLI;
+- aguarde o término da rodada atual e consulte o histórico e os logs;
+- mantenha `SQLITE_TIMEOUT_SECONDS` com valor suficiente para operações longas;
+- não remova `-wal` ou `-shm` enquanto algum processo estiver usando o banco.
+
+O bloqueio entre processos evita novas rodadas sobrepostas, mas outras ferramentas
+externas ainda podem manter uma conexão SQLite aberta.
+
+### Acesso pela rede local
+
+1. Use `WEB_HOST=0.0.0.0`.
+2. Libere a porta escolhida no Firewall do Windows somente para a rede necessária.
+3. Abra `http://IP_DO_SERVIDOR:8600` no outro dispositivo.
+4. Acesse também `/noticias-revisadas` pelo mesmo endereço e porta.
+5. Mantenha `AUTH_ENABLED=true` e credenciais próprias.
+
+Não exponha diretamente o Uvicorn à internet. Para acesso externo, utilize proxy
+reverso com HTTPS, autenticação e regras de firewall adequadas.
+
+### Coleta ou extração falha para uma fonte
+
+Verifique `logs/monitor_noticias.log`, conectividade, DNS, certificado da origem,
+timeout e proxy. Uma fonte indisponível não deve ser tratada apagando URLs ou
+notícias existentes; corrija a configuração e execute outra rodada.
+
+## Princípios de manutenção
+
+- Serviços e validadores Python são a fonte única das regras de negócio.
+- Rotas HTTP apenas validam entradas, chamam serviços e transformam respostas.
+- JavaScript mantém somente estado visual e parâmetros de navegação.
+- O esquema SQLite e os dados existentes devem ser preservados.
+- Exportações continuam sendo produzidas pelos exportadores Python.
+- Alterações de critérios, fontes ou cadastros devem ocorrer nos módulos e serviços
+  correspondentes, não ser duplicadas no frontend.

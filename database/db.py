@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(PROJECT_ROOT / ".env")
+load_dotenv(Path(os.getenv("MONITOR_ENV_FILE", str(PROJECT_ROOT / ".env"))))
 
 def _normalizar_database_url(database_url: str) -> str:
     """Resolve caminhos SQLite relativos a partir da raiz do projeto."""
@@ -59,7 +59,7 @@ engine = create_engine(
 
 @event.listens_for(engine, "connect")
 def _configurar_sqlite(dbapi_connection, connection_record) -> None:
-    """Ajusta SQLite para reduzir conflitos entre Streamlit, CLI e coleta."""
+    """Ajusta SQLite para reduzir conflitos entre interface web, CLI e coleta."""
     if not DATABASE_URL.startswith("sqlite"):
         return
 

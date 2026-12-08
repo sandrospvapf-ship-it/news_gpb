@@ -1,7 +1,5 @@
 [CmdletBinding()]
 param(
-    [int]$StreamlitPort = 8502,
-    [int]$DynamicPort = 8600,
     [switch]$Scheduled
 )
 
@@ -78,7 +76,24 @@ try {
         throw "Python do ambiente virtual nao encontrado: $pythonPath"
     }
 
-    $processIds = @(Get-ListeningProcessIds -Ports @($StreamlitPort, $DynamicPort))
+    $webPort = 8600
+    $configuredWebPort = if ($env:WEB_PORT) {
+        $env:WEB_PORT
+    }
+    else {
+        Get-EnvValue -Name "WEB_PORT"
+    }
+    $parsedWebPort = 0
+    if (
+        $configuredWebPort -and
+        [int]::TryParse($configuredWebPort, [ref]$parsedWebPort) -and
+        $parsedWebPort -ge 1 -and
+        $parsedWebPort -le 65535
+    ) {
+        $webPort = $parsedWebPort
+    }
+
+    $processIds = @(Get-ListeningProcessIds -Ports @($webPort))
     foreach ($processId in $processIds) {
         Write-RestartLog "Encerrando PID $processId."
         Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
@@ -86,7 +101,7 @@ try {
 
     $deadline = (Get-Date).AddSeconds(20)
     do {
-        $remaining = @(Get-ListeningProcessIds -Ports @($StreamlitPort, $DynamicPort))
+        $remaining = @(Get-ListeningProcessIds -Ports @($webPort))
         if ($remaining.Count -eq 0) { break }
         Start-Sleep -Seconds 1
     } while ((Get-Date) -lt $deadline)
@@ -96,27 +111,19 @@ try {
     }
 
     Start-Process -FilePath $pythonPath `
-        -ArgumentList @("-m", "streamlit", "run", "ui/streamlit_app.py", "--server.port", "$StreamlitPort", "--server.headless", "true") `
+        -ArgumentList @("-u", "web_server.py") `
         -WorkingDirectory $projectRoot `
         -WindowStyle Hidden `
-        -RedirectStandardOutput (Join-Path $logDirectory "streamlit_$StreamlitPort.out.log") `
-        -RedirectStandardError (Join-Path $logDirectory "streamlit_$StreamlitPort.err.log")
+        -RedirectStandardOutput (Join-Path $logDirectory "web_$webPort.out.log") `
+        -RedirectStandardError (Join-Path $logDirectory "web_$webPort.err.log")
 
-    Start-Process -FilePath $pythonPath `
-        -ArgumentList @("-u", "-m", "ui.revisadas_server") `
-        -WorkingDirectory $projectRoot `
-        -WindowStyle Hidden `
-        -RedirectStandardOutput (Join-Path $logDirectory "revisadas_server.out.log") `
-        -RedirectStandardError (Join-Path $logDirectory "revisadas_server.err.log")
+    $webHealthy = Wait-ForHttp -Url "http://127.0.0.1:$webPort/api/health"
 
-    $streamlitHealthy = Wait-ForHttp -Url "http://127.0.0.1:$StreamlitPort/_stcore/health"
-    $dynamicHealthy = Wait-ForHttp -Url "http://127.0.0.1:$DynamicPort/noticias-revisadas"
-
-    if (-not $streamlitHealthy -or -not $dynamicHealthy) {
-        throw "Falha na verificacao: Streamlit=$streamlitHealthy; PaginaDinamica=$dynamicHealthy."
+    if (-not $webHealthy) {
+        throw "Falha na verificacao do servidor web na porta $webPort."
     }
 
-    Write-RestartLog "Reinicio concluido: Streamlit=$StreamlitPort; PaginaDinamica=$DynamicPort."
+    Write-RestartLog "Reinicio concluido: ServidorWeb=$webPort."
     exit 0
 }
 catch {

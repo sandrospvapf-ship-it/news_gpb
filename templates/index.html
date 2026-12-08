@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#07182f">
+  <title>Monitor Notícias</title>
+  <link rel="icon" href="/assets/pf.png" type="image/png">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#conteudo-principal">Pular para o conteúdo</a>
+
+  <section class="login-screen" id="login-screen" aria-labelledby="login-title" hidden>
+    <div class="login-card">
+      <div class="brand brand-login" aria-hidden="true">
+        <img src="/assets/pf.png" alt="" width="72" height="72">
+        <span class="brand-mark">MN</span>
+      </div>
+      <p class="eyebrow">Painel administrativo</p>
+      <h1 id="login-title">Acesso ao Monitor Notícias</h1>
+      <p class="muted">Use suas credenciais para acessar o monitoramento regional.</p>
+      <form id="login-form" class="form-stack" novalidate>
+        <div class="field">
+          <label for="login-usuario">Usuário</label>
+          <input id="login-usuario" name="usuario" autocomplete="username" required autofocus>
+        </div>
+        <div class="field">
+          <label for="login-senha">Senha</label>
+          <input id="login-senha" name="senha" type="password" autocomplete="current-password" required>
+        </div>
+        <p class="form-error" id="login-error" role="alert" hidden></p>
+        <button class="button primary full" type="submit">Entrar</button>
+      </form>
+    </div>
+  </section>
+
+  <div class="app-shell" id="app-shell" hidden>
+    <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
+      <div class="brand sidebar-brand">
+        <img src="/assets/pf.png" alt="" width="52" height="52">
+        <div>
+          <strong>Monitor Notícias</strong>
+          <span>Painel regional</span>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="main-nav">
+        <button type="button" class="nav-item" data-view="dashboard">
+          <span aria-hidden="true">▦</span><span>Dashboard</span>
+        </button>
+        <button type="button" class="nav-item" data-view="agendamento">
+          <span aria-hidden="true">◷</span><span>Agendamento e logs</span>
+        </button>
+        <button type="button" class="nav-item" data-view="validacao">
+          <span aria-hidden="true">✓</span><span>Validar notícias</span>
+        </button>
+
+        <button type="button" class="nav-item nav-group-toggle" id="cadastros-toggle"
+                aria-expanded="false" aria-controls="cadastros-menu">
+          <span aria-hidden="true">▤</span><span>Dados para coleta</span>
+          <span class="chevron" aria-hidden="true">›</span>
+        </button>
+        <div class="nav-submenu" id="cadastros-menu" hidden>
+          <button type="button" class="nav-item sub" data-view="fontes">Fontes das notícias</button>
+          <button type="button" class="nav-item sub" data-view="temas">Temas e palavras-chave</button>
+          <button type="button" class="nav-item sub" data-view="municipios">Municípios</button>
+        </div>
+
+        <button type="button" class="nav-item" data-view="consulta">
+          <span aria-hidden="true">⌕</span><span>Painel de consulta</span>
+        </button>
+        <button type="button" class="nav-item" data-view="exportacoes">
+          <span aria-hidden="true">⇩</span><span>Exportações</span>
+        </button>
+        <button type="button" class="nav-item" data-view="ajuda">
+          <span aria-hidden="true">?</span><span>Ajuda</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a class="nav-item news-page-link" href="/noticias-revisadas" target="_blank" rel="noopener">
+          Página de notícias
+        </a>
+        <button class="button ghost full" id="logout-button" type="button">Sair</button>
+      </div>
+    </aside>
+
+    <div class="app-column">
+      <header class="topbar">
+        <button class="icon-button mobile-only" id="menu-button" type="button"
+                aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false">
+          <span aria-hidden="true">☰</span>
+        </button>
+        <div>
+          <p class="eyebrow">DPF / GPB / PR</p>
+          <strong id="topbar-title">Monitor Notícias</strong>
+        </div>
+        <div class="topbar-actions">
+          <span class="connection-state" id="connection-state" role="status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>Conectado</span>
+          </span>
+          <span class="user-chip" id="current-user" hidden></span>
+        </div>
+      </header>
+
+      <main id="conteudo-principal" class="main-content" tabindex="-1">
+        <div class="view-loading" id="view-loading" role="status" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Carregando...</span>
+        </div>
+        <section id="app-view" aria-live="polite"></section>
+      </main>
+    </div>
+  </div>
+
+  <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+
+  <dialog class="modal" id="detail-dialog" aria-labelledby="detail-dialog-title">
+    <div class="modal-header">
+      <div>
+        <p class="eyebrow">Notícia</p>
+        <h2 id="detail-dialog-title">Detalhamento</h2>
+      </div>
+      <button class="icon-button" type="button" data-close-dialog="detail-dialog" aria-label="Fechar">&times;</button>
+    </div>
+    <div class="modal-body" id="detail-dialog-body"></div>
+  </dialog>
+
+  <dialog class="modal modal-small" id="confirm-dialog" aria-labelledby="confirm-dialog-title">
+    <div class="modal-header">
+      <h2 id="confirm-dialog-title">Confirmar ação</h2>
+      <button class="icon-button" type="button" data-close-dialog="confirm-dialog" aria-label="Fechar">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p id="confirm-dialog-message"></p>
+      <div class="button-row end">
+        <button class="button secondary" type="button" data-close-dialog="confirm-dialog">Cancelar</button>
+        <button class="button danger" id="confirm-dialog-action" type="button">Confirmar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

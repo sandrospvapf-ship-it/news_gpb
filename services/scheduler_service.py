@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from contextlib import redirect_stdout
 from io import StringIO
+import os
+from pathlib import Path
 import threading
-from typing import Any
+from typing import Any, IO
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.schedulers.blocking import BlockingScheduler
@@ -29,6 +31,51 @@ from services.relevance_service import validar_textos_extraidos
 
 SCHEDULER_TIMEZONE = "America/Sao_Paulo"
 _EXECUCAO_AGENDADA_LOCK = threading.Lock()
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+EXECUTION_LOCK_PATH = PROJECT_ROOT / "logs" / "monitoramento.lock"
+
+
+def _tentar_adquirir_lock_execucao() -> IO[bytes] | None:
+    """Adquire um lock interprocesso sem bloquear o servidor ou o agendador."""
+    EXECUTION_LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    arquivo: IO[bytes] | None = None
+    try:
+        arquivo = EXECUTION_LOCK_PATH.open("a+b")
+        arquivo.seek(0)
+        if arquivo.read(1) != b"1":
+            arquivo.seek(0)
+            arquivo.write(b"1")
+            arquivo.flush()
+        arquivo.seek(0)
+
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(arquivo.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(arquivo.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (OSError, IOError):
+        if arquivo is not None:
+            arquivo.close()
+        return None
+    return arquivo
+
+
+def _liberar_lock_execucao(arquivo: IO[bytes]) -> None:
+    try:
+        arquivo.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(arquivo.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(arquivo.fileno(), fcntl.LOCK_UN)
+    finally:
+        arquivo.close()
 
 
 def _garantir_banco_sem_saida() -> None:
@@ -77,7 +124,7 @@ def _consolidar_erros(
     return [str(erro) for erro in erros if erro]
 
 
-def executar_fluxo_monitoramento(
+def _executar_fluxo_monitoramento_sem_lock(
     tipo_execucao: str = "manual",
     limite_extracao: int | None = None,
     limite_validacao: int | None = None,
@@ -200,6 +247,35 @@ def executar_fluxo_monitoramento(
         session.close()
 
 
+def executar_fluxo_monitoramento(
+    tipo_execucao: str = "manual",
+    limite_extracao: int | None = None,
+    limite_validacao: int | None = None,
+) -> dict[str, Any]:
+    """Executa o fluxo sem permitir sobreposicao entre processos."""
+    logger = obter_logger("scheduler")
+    lock = _tentar_adquirir_lock_execucao()
+    if lock is None:
+        logger.warning(
+            "Execucao %s ignorada porque outra rodada esta em andamento.",
+            tipo_execucao,
+        )
+        return {
+            "tipo_execucao": tipo_execucao,
+            "status": "ignorada_em_andamento",
+            "erros": ["Outra execucao de monitoramento esta em andamento."],
+        }
+
+    try:
+        return _executar_fluxo_monitoramento_sem_lock(
+            tipo_execucao=tipo_execucao,
+            limite_extracao=limite_extracao,
+            limite_validacao=limite_validacao,
+        )
+    finally:
+        _liberar_lock_execucao(lock)
+
+
 def executar_fluxo_monitoramento_agendado(
     limite_extracao: int | None = None,
     limite_validacao: int | None = None,
@@ -250,7 +326,7 @@ def criar_scheduler() -> BlockingScheduler:
 
 
 def criar_background_scheduler() -> BackgroundScheduler:
-    """Cria agendador em background para uso pela interface Streamlit."""
+    """Cria agendador em background para integracoes que nao bloqueiam o processo."""
     scheduler = BackgroundScheduler(timezone=SCHEDULER_TIMEZONE)
     _adicionar_jobs_diarios(scheduler)
     return scheduler

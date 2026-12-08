@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#07182f">
+  <title>Últimas notícias - DPF/GPB/PR</title>
+  <link rel="icon" href="/assets/pf.png" type="image/png">
+  <link rel="stylesheet" href="/static/css/reviewed.css">
+</head>
+<body>
+  <a class="skip-link" href="#noticias-lista">Pular para as notícias</a>
+  <header class="public-header">
+    <div class="public-wrap public-topbar">
+      <div class="public-brand">
+        <img src="/assets/pf.png" alt="" width="62" height="62">
+        <div>
+          <p>DPF / GPB / PR</p>
+          <h1>Últimas notícias</h1>
+        </div>
+      </div>
+      <a class="admin-link" id="auth-action" href="/login">Entrar</a>
+    </div>
+    <div class="public-wrap">
+      <p class="public-subinfo" id="subinfo" role="status">Carregando notícias revisadas...</p>
+    </div>
+  </header>
+
+  <main class="public-wrap public-main">
+    <section class="public-controls" aria-labelledby="filters-title">
+      <h2 class="sr-only" id="filters-title">Filtros das notícias</h2>
+      <div class="period-buttons" role="group" aria-label="Período">
+        <button type="button" class="filter-button active" data-period="recentes" aria-pressed="true">Últimos 30 dias</button>
+        <button type="button" class="filter-button" data-period="anteriores" aria-pressed="false">Notícias anteriores</button>
+        <button type="button" class="filter-button" data-period="todas" aria-pressed="false">Todas revisadas</button>
+      </div>
+      <div class="search-field">
+        <label for="reviewed-search">Buscar</label>
+        <input id="reviewed-search" type="search" placeholder="Cidade, fonte, palavra-chave ou texto">
+      </div>
+    </section>
+
+    <div id="active-filters" class="active-filters" role="status" hidden></div>
+
+    <section class="public-metrics" aria-label="Resumo">
+      <article><span>Exibidas</span><strong id="metric-shown">0</strong></article>
+      <article><span>Últimos 30 dias</span><strong id="metric-recent">0</strong></article>
+      <article><span>Anteriores</span><strong id="metric-older">0</strong></article>
+      <article><span>Total revisadas</span><strong id="metric-total">0</strong></article>
+    </section>
+
+    <section class="public-list" id="noticias-lista" aria-live="polite" aria-busy="true">
+      <div class="public-loading"><span class="spinner" aria-hidden="true"></span>Carregando...</div>
+    </section>
+  </main>
+
+  <dialog class="share-dialog" id="share-dialog" aria-labelledby="share-title">
+    <div class="dialog-header">
+      <h2 id="share-title">Compartilhar notícia</h2>
+      <button class="close-button" id="share-close" type="button" aria-label="Fechar">&times;</button>
+    </div>
+    <div class="share-content">
+      <div><strong>Título</strong><p id="share-news-title"></p></div>
+      <div><strong>Resumo</strong><p id="share-summary"></p></div>
+      <div><strong>Link</strong><a id="share-link" href="#" target="_blank" rel="noopener"></a></div>
+      <p class="copy-status" id="copy-status" role="status"></p>
+      <button class="public-button" id="copy-share" type="button">Copiar conteúdo</button>
+    </div>
+  </dialog>
+
+  <div class="public-toast" id="public-toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="/static/js/reviewed.js"></script>
+</body>
+</html>

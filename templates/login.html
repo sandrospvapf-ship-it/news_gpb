@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#07182f">
+  <title>Entrar - Notícias revisadas</title>
+  <link rel="icon" href="/assets/pf.png" type="image/png">
+  <link rel="stylesheet" href="/static/css/login.css">
+</head>
+<body>
+  <main class="login-page">
+    <section class="login-card" aria-labelledby="login-title">
+      <div class="login-brand">
+        <img src="/assets/pf.png" alt="" width="72" height="72">
+        <div>
+          <p>DPF / GPB / PR</p>
+          <h1 id="login-title">Área administrativa</h1>
+        </div>
+      </div>
+      <p class="login-intro">Entre para administrar as notícias revisadas.</p>
+      <form id="public-login-form" novalidate>
+        <div class="field">
+          <label for="public-login-user">Usuário</label>
+          <input id="public-login-user" name="usuario" autocomplete="username" required autofocus>
+        </div>
+        <div class="field">
+          <label for="public-login-password">Senha</label>
+          <input id="public-login-password" name="senha" type="password" autocomplete="current-password" required>
+        </div>
+        <p class="login-error" id="public-login-error" role="alert" hidden></p>
+        <button id="public-login-submit" type="submit">Entrar</button>
+      </form>
+      <a class="back-link" href="/noticias-revisadas">Voltar às notícias revisadas</a>
+    </section>
+  </main>
+  <script type="module" src="/static/js/login.js"></script>
+</body>
+</html>

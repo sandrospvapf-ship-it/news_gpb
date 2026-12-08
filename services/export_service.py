@@ -6,7 +6,7 @@ from io import StringIO
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from services.summary_service import gerar_resumo_extrativo
 
@@ -139,15 +139,43 @@ def _noticia_para_dict_json(noticia) -> dict[str, Any]:
 
 def _caminho_padrao(extensao: str) -> Path:
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return garantir_pasta_exportacoes() / f"noticias_relevantes_{timestamp}.{extensao}"
+    pasta = garantir_pasta_exportacoes()
+    caminho = pasta / f"noticias_relevantes_{timestamp}.{extensao}"
+    sequencia = 1
+    while caminho.exists():
+        caminho = pasta / (
+            f"noticias_relevantes_{timestamp}_{sequencia:02d}.{extensao}"
+        )
+        sequencia += 1
+    return caminho
+
+
+def _abrir_destino_exportacao(
+    extensao: str,
+    caminho_arquivo: str | None,
+    *,
+    encoding: str,
+    newline: str | None = None,
+) -> tuple[Path, TextIO]:
+    """Abre um destino sem sobrescrever exportacoes automaticas concorrentes."""
+    if caminho_arquivo:
+        caminho = Path(caminho_arquivo)
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        return caminho, caminho.open("w", encoding=encoding, newline=newline)
+
+    while True:
+        caminho = _caminho_padrao(extensao)
+        try:
+            return caminho, caminho.open("x", encoding=encoding, newline=newline)
+        except FileExistsError:
+            # Outro processo reservou o mesmo nome entre a verificacao e a abertura.
+            continue
 
 
 def exportar_noticias_csv(
     noticias: list,
     caminho_arquivo: str | None = None,
 ) -> str:
-    caminho = Path(caminho_arquivo) if caminho_arquivo else _caminho_padrao("csv")
-    caminho.parent.mkdir(parents=True, exist_ok=True)
     linhas = [_noticia_para_linha_csv(noticia) for noticia in noticias]
 
     campos = [
@@ -169,7 +197,13 @@ def exportar_noticias_csv(
         "texto_resumo",
     ]
 
-    with caminho.open("w", encoding="utf-8-sig", newline="") as arquivo:
+    caminho, arquivo = _abrir_destino_exportacao(
+        "csv",
+        caminho_arquivo,
+        encoding="utf-8-sig",
+        newline="",
+    )
+    with arquivo:
         writer = csv.DictWriter(arquivo, fieldnames=campos)
         writer.writeheader()
         writer.writerows(linhas)
@@ -181,11 +215,14 @@ def exportar_noticias_json(
     noticias: list,
     caminho_arquivo: str | None = None,
 ) -> str:
-    caminho = Path(caminho_arquivo) if caminho_arquivo else _caminho_padrao("json")
-    caminho.parent.mkdir(parents=True, exist_ok=True)
     dados = [_noticia_para_dict_json(noticia) for noticia in noticias]
 
-    with caminho.open("w", encoding="utf-8") as arquivo:
+    caminho, arquivo = _abrir_destino_exportacao(
+        "json",
+        caminho_arquivo,
+        encoding="utf-8",
+    )
+    with arquivo:
         json.dump(dados, arquivo, ensure_ascii=False, indent=2)
 
     return str(caminho)
@@ -343,15 +380,19 @@ def exportar_noticias_html(
     caminho_arquivo: str | None = None,
 ) -> str:
     """Gera uma pagina HTML simples com as noticias relevantes filtradas."""
-    caminho = Path(caminho_arquivo) if caminho_arquivo else _caminho_padrao("html")
-    caminho.parent.mkdir(parents=True, exist_ok=True)
     conteudo = gerar_html_noticias_em_memoria(noticias)
-    caminho.write_text(conteudo, encoding="utf-8")
+    caminho, arquivo = _abrir_destino_exportacao(
+        "html",
+        caminho_arquivo,
+        encoding="utf-8",
+    )
+    with arquivo:
+        arquivo.write(conteudo)
     return str(caminho)
 
 
 def gerar_csv_noticias_em_memoria(noticias: list) -> bytes:
-    """Gera CSV em memoria para download no Streamlit."""
+    """Gera CSV em memoria para download pela interface web."""
     campos = [
         "id",
         "fonte",
@@ -378,6 +419,6 @@ def gerar_csv_noticias_em_memoria(noticias: list) -> bytes:
 
 
 def gerar_json_noticias_em_memoria(noticias: list) -> str:
-    """Gera JSON em memoria para download no Streamlit."""
+    """Gera JSON em memoria para download pela interface web."""
     dados = [_noticia_para_dict_json(noticia) for noticia in noticias]
     return json.dumps(dados, ensure_ascii=False, indent=2)

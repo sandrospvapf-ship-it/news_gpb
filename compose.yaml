@@ -1,0 +1,47 @@
+name: monitor_noticias
+services:
+  db:
+    image: postgres:17.12-bookworm
+    env_file: ./deploy/postgres.env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [database]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+  app:
+    build: .
+    init: true
+    ports: ["${BIND_IP:-192.168.3.51}:8150:8150"]
+    volumes:
+      - ./deploy/runtime:/app/runtime
+      - ./logs:/app/logs
+      - ./exports:/app/exports
+    networks: [database, outbound]
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+    stop_grace_period: 45s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8150/api/health', timeout=5)"]
+      interval: 30s
+      timeout: 8s
+      start_period: 60s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+networks:
+  database:
+    internal: true
+  outbound: {}
+volumes:
+  postgres_data: {}

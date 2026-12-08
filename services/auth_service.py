@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(PROJECT_ROOT / ".env")
+load_dotenv(Path(os.getenv("MONITOR_ENV_FILE", str(PROJECT_ROOT / ".env"))))
 
 HASH_ALGORITHM = "pbkdf2_sha256"
 DEFAULT_ITERATIONS = 260000

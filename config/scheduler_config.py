@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import threading
 
 from dotenv import load_dotenv
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(PROJECT_ROOT / ".env")
+ENV_PATH = Path(os.getenv("MONITOR_ENV_FILE", str(PROJECT_ROOT / ".env")))
+load_dotenv(ENV_PATH)
 
 DEFAULT_SCHEDULER_TIMES = (
     "01:00",
@@ -20,6 +22,7 @@ DEFAULT_SCHEDULER_TIMES = (
     "18:30",
     "22:00",
 )
+_ENV_WRITE_LOCK = threading.Lock()
 
 
 def str_para_bool(valor: str | None, padrao: bool = False) -> bool:
@@ -101,30 +104,40 @@ def _bool_para_env(valor: bool) -> str:
 
 
 def _atualizar_env(valores: dict[str, str]) -> None:
-    env_path = PROJECT_ROOT / ".env"
-    linhas = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
-    chaves_atualizadas: set[str] = set()
-    novas_linhas: list[str] = []
+    env_path = Path(os.getenv("MONITOR_ENV_FILE", str(PROJECT_ROOT / ".env")))
+    with _ENV_WRITE_LOCK:
+        linhas = (
+            env_path.read_text(encoding="utf-8").splitlines()
+            if env_path.exists()
+            else []
+        )
+        chaves_atualizadas: set[str] = set()
+        novas_linhas: list[str] = []
 
-    for linha in linhas:
-        if not linha.strip() or linha.lstrip().startswith("#") or "=" not in linha:
-            novas_linhas.append(linha)
-            continue
+        for linha in linhas:
+            if not linha.strip() or linha.lstrip().startswith("#") or "=" not in linha:
+                novas_linhas.append(linha)
+                continue
 
-        chave = linha.split("=", 1)[0].strip()
-        if chave == "SCHEDULER_INTERVAL_MINUTES":
-            continue
-        if chave in valores:
-            novas_linhas.append(f"{chave}={valores[chave]}")
-            chaves_atualizadas.add(chave)
-        else:
-            novas_linhas.append(linha)
+            chave = linha.split("=", 1)[0].strip()
+            if chave == "SCHEDULER_INTERVAL_MINUTES":
+                continue
+            if chave in valores:
+                novas_linhas.append(f"{chave}={valores[chave]}")
+                chaves_atualizadas.add(chave)
+            else:
+                novas_linhas.append(linha)
 
-    for chave, valor in valores.items():
-        if chave not in chaves_atualizadas:
-            novas_linhas.append(f"{chave}={valor}")
+        for chave, valor in valores.items():
+            if chave not in chaves_atualizadas:
+                novas_linhas.append(f"{chave}={valor}")
 
-    env_path.write_text("\n".join(novas_linhas) + "\n", encoding="utf-8")
+        temporario = env_path.with_name(f"{env_path.name}.tmp")
+        temporario.write_text(
+            "\n".join(novas_linhas) + "\n",
+            encoding="utf-8",
+        )
+        temporario.replace(env_path)
 
     for chave, valor in valores.items():
         os.environ[chave] = valor
@@ -136,19 +149,18 @@ def atualizar_reinicio_servicos_env(habilitado: bool) -> None:
     _atualizar_env({"SERVICES_RESTART_ENABLED": _bool_para_env(habilitado)})
 
 
-def atualizar_scheduler_env(
+def _valores_scheduler_env(
     scheduler_enabled: bool,
     scheduler_run_on_start: bool,
     scheduler_horarios: list[str],
     scheduler_max_extractions_per_run: int = 100,
     scheduler_max_validations_per_run: int = 100,
-) -> None:
-    """Atualiza as configuracoes editaveis do agendador no arquivo .env."""
+) -> dict[str, str]:
     horarios = normalizar_scheduler_horarios(scheduler_horarios)
     if not horarios:
         raise ValueError("Selecione pelo menos um horario para o agendador.")
 
-    valores = {
+    return {
         "SCHEDULER_ENABLED": _bool_para_env(scheduler_enabled),
         "SCHEDULER_RUN_ON_START": _bool_para_env(scheduler_run_on_start),
         "SCHEDULER_TIMES": ",".join(horarios),
@@ -160,4 +172,43 @@ def atualizar_scheduler_env(
         ),
     }
 
+
+def atualizar_scheduler_env(
+    scheduler_enabled: bool,
+    scheduler_run_on_start: bool,
+    scheduler_horarios: list[str],
+    scheduler_max_extractions_per_run: int = 100,
+    scheduler_max_validations_per_run: int = 100,
+) -> None:
+    """Atualiza as configuracoes editaveis do agendador no arquivo .env."""
+    _atualizar_env(
+        _valores_scheduler_env(
+            scheduler_enabled,
+            scheduler_run_on_start,
+            scheduler_horarios,
+            scheduler_max_extractions_per_run,
+            scheduler_max_validations_per_run,
+        )
+    )
+
+
+def atualizar_scheduler_e_reinicio_env(
+    scheduler_enabled: bool,
+    scheduler_run_on_start: bool,
+    scheduler_horarios: list[str],
+    scheduler_max_extractions_per_run: int = 100,
+    scheduler_max_validations_per_run: int = 100,
+    reinicio_servicos_habilitado: bool = True,
+) -> None:
+    """Persiste toda a configuracao operacional em uma unica troca atomica."""
+    valores = _valores_scheduler_env(
+        scheduler_enabled,
+        scheduler_run_on_start,
+        scheduler_horarios,
+        scheduler_max_extractions_per_run,
+        scheduler_max_validations_per_run,
+    )
+    valores["SERVICES_RESTART_ENABLED"] = _bool_para_env(
+        reinicio_servicos_habilitado
+    )
     _atualizar_env(valores)

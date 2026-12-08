@@ -14,6 +14,7 @@ from database.repositories import (
     noticia_ja_existe_por_url,
 )
 from services.logging_service import obter_logger
+from services.event_grouping_service import agrupar_texto
 from services.news_service import salvar_noticia_relevante_com_ocorrencias
 from validators.relevance_validator import validar_relevancia_texto
 
@@ -44,6 +45,12 @@ def validar_texto_extraido(session: Session, texto_extraido) -> dict[str, Any]:
                 "municipios_encontrados": [],
                 "palavras_chave_encontradas": [],
             }
+
+        try:
+            agrupar_texto(session, texto_extraido)
+        except Exception:
+            session.rollback()
+            logger.exception("Falha ao agrupar; mantendo validacao individual: %s", texto_extraido.url)
 
         municipios = listar_municipios_ativos_para_validacao(session)
         palavras_chave = listar_palavras_chave_ativas_para_validacao(session)

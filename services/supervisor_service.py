@@ -17,13 +17,12 @@ from dotenv import dotenv_values
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-ENV_PATH = PROJECT_ROOT / ".env"
+ENV_PATH = Path(os.getenv("MONITOR_ENV_FILE", str(PROJECT_ROOT / ".env")))
 LOG_DIR = PROJECT_ROOT / "logs"
 STATUS_PATH = LOG_DIR / "service_supervisor.status.json"
 LOCK_PATH = LOG_DIR / "service_supervisor.lock"
 SUPERVISOR_LOG = LOG_DIR / "service_supervisor.log"
-STREAMLIT_PORT = 8502
-DYNAMIC_PORT = 8600
+DEFAULT_WEB_PORT = 8600
 CHECK_INTERVAL_SECONDS = 10
 HEALTH_INTERVAL_SECONDS = 30
 STARTUP_GRACE_SECONDS = 30
@@ -66,6 +65,20 @@ def _config_agendador() -> tuple[bool, tuple[str, ...], str, str, str]:
         str(config.get("SCHEDULER_MAX_VALIDATIONS_PER_RUN") or "100"),
         str(config.get("SCHEDULER_RUN_ON_START") or "false"),
     )
+
+
+def _config_web_port() -> int:
+    config = dotenv_values(ENV_PATH)
+    valor = str(
+        os.getenv("WEB_PORT") or config.get("WEB_PORT") or DEFAULT_WEB_PORT
+    ).strip()
+    try:
+        porta = int(valor)
+    except ValueError:
+        return DEFAULT_WEB_PORT
+    if not 1 <= porta <= 65535:
+        return DEFAULT_WEB_PORT
+    return porta
 
 
 def _configurar_logger() -> logging.Logger:
@@ -209,21 +222,11 @@ class ServiceSupervisor:
         self.config_agendador = _config_agendador()
 
     def _comando_servico(self, nome: str) -> list[str]:
-        if nome == "streamlit":
-            return [
-                sys.executable,
-                "-m",
-                "streamlit",
-                "run",
-                "ui/streamlit_app.py",
-                "--server.port",
-                str(STREAMLIT_PORT),
-                "--server.headless",
-                "true",
-            ]
+        if nome == "web":
+            return [sys.executable, "-u", "web_server.py"]
         if nome == "agendador":
             return [sys.executable, "-u", "app.py", "--iniciar-agendador"]
-        return [sys.executable, "-u", "-m", "ui.revisadas_server"]
+        raise ValueError(f"Servico desconhecido: {nome}.")
 
     def _iniciar_servico(self, nome: str) -> None:
         stdout_path = LOG_DIR / f"{nome}_supervisor.out.log"
@@ -236,6 +239,14 @@ class ServiceSupervisor:
                 cwd=PROJECT_ROOT,
                 stdout=stdout,
                 stderr=stderr,
+                env={
+                    **os.environ,
+                    **{
+                        chave: valor
+                        for chave, valor in dotenv_values(ENV_PATH).items()
+                        if chave.startswith("SCHEDULER_") and valor is not None
+                    },
+                },
                 **_process_creation_kwargs(),
             )
         except Exception:
@@ -273,8 +284,7 @@ class ServiceSupervisor:
             self.logger.warning("%s execucao(oes) em andamento marcada(s) como interrompida(s).", total)
 
     def iniciar_servicos(self) -> None:
-        self._iniciar_servico("streamlit")
-        self._iniciar_servico("pagina_dinamica")
+        self._iniciar_servico("web")
         self.config_agendador = _config_agendador()
         if self.config_agendador[0]:
             self._iniciar_servico("agendador")
@@ -339,9 +349,8 @@ class ServiceSupervisor:
         return True
 
     def _verificar_saude(self) -> bool:
-        return _saudavel(f"http://127.0.0.1:{STREAMLIT_PORT}/_stcore/health") and _saudavel(
-            f"http://127.0.0.1:{DYNAMIC_PORT}/noticias-revisadas"
-        )
+        porta = _config_web_port()
+        return _saudavel(f"http://127.0.0.1:{porta}/api/health")
 
     def executar(self) -> None:
         self.logger.info("Supervisor iniciado. PID=%s.", os.getpid())

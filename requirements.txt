@@ -7,6 +7,11 @@ trafilatura
 readability-lxml
 python-dateutil
 sqlalchemy
+psycopg[binary]==3.2.10
+psycopg[binary]==3.2.10
 python-dotenv
-streamlit
+fastapi
+uvicorn
+httpx
+pytest
 apscheduler

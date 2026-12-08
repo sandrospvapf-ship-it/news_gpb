@@ -96,7 +96,7 @@ class Noticia(TimestampMixin, Base):
     url = Column(String(1000), nullable=False, unique=True, index=True)
     titulo = Column(String(500), nullable=True)
     subtitulo = Column(Text, nullable=True)
-    autor = Column(String(255), nullable=True)
+    autor = Column(Text, nullable=True)
     data_publicacao = Column(DateTime, nullable=True, index=True)
     data_coleta = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
     texto = Column(Text, nullable=True)
@@ -152,7 +152,7 @@ class TextoExtraido(TimestampMixin, Base):
     url = Column(String(1000), nullable=False, unique=True, index=True)
     titulo = Column(String(500), nullable=True)
     subtitulo = Column(Text, nullable=True)
-    autor = Column(String(255), nullable=True)
+    autor = Column(Text, nullable=True)
     data_publicacao = Column(DateTime, nullable=True, index=True)
     texto = Column(Text, nullable=False)
     texto_limpo = Column(Text, nullable=True)
@@ -169,6 +169,27 @@ class TextoExtraido(TimestampMixin, Base):
         back_populates="texto_extraido",
         uselist=False,
     )
+
+
+class VinculoAcontecimento(TimestampMixin, Base):
+    """Agrupamento reversivel; nunca substitui a classificacao editorial."""
+
+    __tablename__ = "vinculos_acontecimentos"
+
+    texto_id = Column(Integer, ForeignKey("textos_extraidos.id", ondelete="CASCADE"), primary_key=True)
+    principal_texto_id = Column(Integer, ForeignKey("textos_extraidos.id", ondelete="CASCADE"), nullable=False, index=True)
+    # duplicada, sugestao, desdobramento ou separada (decisao manual persistente).
+    tipo = Column(String(30), nullable=False, index=True)
+    similaridade = Column(Integer, nullable=False, default=0)
+    motivo = Column(Text, nullable=False)
+
+
+class PublicacaoAcontecimento(TimestampMixin, Base):
+    """Escolha editorial explicita da cobertura exibida nas revisadas."""
+
+    __tablename__ = "publicacoes_acontecimentos"
+    principal_texto_id = Column(Integer, ForeignKey("textos_extraidos.id", ondelete="CASCADE"), primary_key=True)
+    representante_texto_id = Column(Integer, ForeignKey("textos_extraidos.id", ondelete="CASCADE"), nullable=False)
 
 
 class OcorrenciaTermoNoticia(TimestampMixin, Base):

@@ -1,5 +1,10 @@
 # Credenciais e configuracoes locais
 .env
+.deploy/
+backups/
+deploy/runtime/
+deploy/postgres.env
+deploy/compose.env
 
 # Ambientes virtuais
 .venv/
@@ -25,7 +30,6 @@ htmlcov/
 
 # Logs e temporarios
 logs/
-.tmp_streamlit_test/
 *.log
 *.tmp
 
